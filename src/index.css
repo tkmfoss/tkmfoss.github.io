@@ -1,44 +1,86 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Geist Pixel Line";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/GeistPixel-Line.woff2") format("woff2");
+}
+
 @theme {
-  --font-sans: 'Space Grotesk', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: 'Space Grotesk', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
-  /* Extra small breakpoint used by compact UI labels */
+  --font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: "Geist", "Inter", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-pixel: "Geist Pixel Line", "Geist Mono", ui-monospace, monospace;
   --breakpoint-xs: 30rem;
 }
 
 @layer base {
   :root {
-    --font-sans: 'Space Grotesk', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-heading: 'Space Grotesk', sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+    --sans: "Geist", "Inter", system-ui, sans-serif;
+    --mono: "Geist Mono", ui-monospace, monospace;
+    --pixel: "Geist Pixel Line", "Geist Mono", monospace;
+    --bg-base: #090a0d;
+    --bg-elevated: #101115;
+    --accent: #00ff66;
+    --accent-bright: #33ff85;
+    --cyan: #00f0ff;
+    --amber: #f59e0b;
+    --danger: #ff5555;
+    --ink: #f4f4f0;
+    --ink-muted: rgba(228, 228, 231, 0.74);
+    --ink-dim: rgba(228, 228, 231, 0.54);
+
+    /* Tactile Dark Keycap */
+    --key-radius: 8px;
+    --key-face: linear-gradient(123.37deg, #27272a 13.97%, #14151a 87.5%);
+    --key-edge: rgba(255, 255, 255, 0.14);
+    --key-lit: inset 1px 1px 0 rgba(255, 255, 255, 0.08);
+    --key-ink: #f4f4f5;
+    --key-shadow: 4px 6px 8px rgba(0, 0, 0, 0.55), 2px 4px 3px rgba(0, 0, 0, 0.65);
+    --key-shadow-down: 1px 2px 2px rgba(0, 0, 0, 0.55), 1px 1px 1px rgba(0, 0, 0, 0.65);
+
+    /* Tactile FOSS Green Primary Keycap */
+    --okey-face: linear-gradient(155.7deg, #22ff77 13.97%, #00cc52 87.5%);
+    --okey-edge: rgba(187, 255, 212, 0.75);
+    --okey-lit: inset 1px 1px 0 rgba(255, 255, 255, 0.45);
+    --okey-ink: #040906;
+    --okey-cast: 6px 10px 18px rgba(0, 0, 0, 0.42), 0 0 22px rgba(0, 255, 102, 0.18), 1px 2px 4px rgba(0, 0, 0, 0.5);
+    --okey-cast-down: 1px 2px 3px rgba(0, 0, 0, 0.5), 1px 1px 1px rgba(0, 0, 0, 0.55);
+
+    /* Recessed Dark OLED Glass Well */
+    --well-glass: linear-gradient(162.07deg, #111216 4.55%, #07080a 95.45%);
+    --well-edge: rgba(255, 255, 255, 0.09);
+    --well-edge-hover: rgba(0, 255, 102, 0.25);
+    --well-edge-focus: rgba(0, 255, 102, 0.45);
+    --well-rim: -1px -1px 0 rgba(0, 0, 0, 0.6), 1px 1px 0 rgba(255, 255, 255, 0.06);
+    --well-inset: inset 2px 3px 8px rgba(0, 0, 0, 0.85);
+  }
+
+  html, body, #root {
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {
-    font-family: var(--font-sans);
-    background-color: #090a0b;
+    font-family: var(--sans);
+    background-color: #090a0d;
     color: #e4e4e7;
     line-height: 1.6;
     letter-spacing: -0.01em;
-    overflow-x: clip;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: var(--font-heading);
+    font-family: var(--sans);
     letter-spacing: -0.02em;
   }
 
   code, pre, .font-mono {
-    font-family: var(--font-mono);
-  }
-
-  /* Responsive guardrails: allow media/flex children to shrink and wrap content. */
-  html, body, #root {
-    max-width: 100%;
-    overflow-x: clip;
+    font-family: var(--mono);
   }
 
   img, picture, video, canvas, svg {
@@ -58,132 +100,350 @@
     max-width: 100%;
     overflow-x: auto;
   }
+}
 
-  body {
-    overflow-wrap: break-word;
+@layer components {
+  /* Pixel Display Typography */
+  .giga-pixel {
+    font-family: var(--pixel);
+    letter-spacing: 0;
+    font-weight: 400;
+  }
+
+  /* Eyebrow label */
+  .giga-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: rgba(244, 244, 240, 0.9);
+  }
+
+  /* Tactile Primary Keycap (FOSS Green) */
+  .giga-okey {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--okey-ink);
+    border: 1px solid var(--okey-edge);
+    border-radius: var(--key-radius);
+    background: var(--okey-face);
+    box-shadow: var(--okey-cast), var(--okey-lit);
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.15s cubic-bezier(0.16, 0.84, 0.32, 1),
+                box-shadow 0.15s cubic-bezier(0.16, 0.84, 0.32, 1),
+                filter 0.16s ease;
+  }
+
+  .giga-okey:hover {
+    filter: brightness(1.08);
+  }
+
+  .giga-okey:active {
+    transform: translate(1px, 2px);
+    box-shadow: var(--okey-cast-down), var(--okey-lit);
+    transition-duration: 40ms;
+  }
+
+  /* Tactile Secondary Keycap (Obsidian Slate) */
+  .giga-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--key-ink);
+    border: 1px solid var(--key-edge);
+    border-radius: var(--key-radius);
+    background: var(--key-face);
+    box-shadow: var(--key-shadow), var(--key-lit);
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.15s cubic-bezier(0.16, 0.84, 0.32, 1),
+                box-shadow 0.15s cubic-bezier(0.16, 0.84, 0.32, 1),
+                border-color 0.16s ease,
+                filter 0.16s ease;
+  }
+
+  .giga-key:hover {
+    filter: brightness(1.14);
+    border-color: rgba(0, 255, 102, 0.35);
+  }
+
+  .giga-key:active {
+    transform: translate(1px, 2px);
+    box-shadow: var(--key-shadow-down), var(--key-lit);
+    transition-duration: 40ms;
+  }
+
+  /* Recessed Hardware Glass Surface */
+  .giga-card {
+    position: relative;
+    border-radius: 12px;
+    border: 1px solid #27272a;
+    background: linear-gradient(165deg, rgba(17, 18, 22, 0.92) 0%, rgba(10, 11, 14, 0.98) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 18px 42px rgba(0, 0, 0, 0.55);
+    transition: border-color 0.2s ease, transform 0.2s cubic-bezier(0.16, 0.84, 0.32, 1), box-shadow 0.2s ease;
+  }
+
+  .giga-card:hover {
+    border-color: rgba(0, 255, 102, 0.32);
+  }
+
+  .giga-well {
+    position: relative;
+    border-radius: 12px;
+    border: 1px solid var(--well-edge);
+    background: var(--well-glass);
+    box-shadow: var(--well-rim), var(--well-inset);
+  }
+
+  /* Hairline Horizontal Separator */
+  .giga-hairline {
+    height: 1px;
+    width: 100%;
+    background: linear-gradient(
+      to right,
+      transparent,
+      rgba(0, 255, 102, 0.16) 10%,
+      rgba(0, 240, 255, 0.14) 50%,
+      rgba(255, 255, 255, 0.12) 90%,
+      transparent
+    );
+  }
+
+  /* Hero Atmospheric Gradient in Previous FOSS Green / Cyber Cyan / Obsidian Palette */
+  .giga-hero-backdrop {
+    background:
+      radial-gradient(ellipse 95% 58% at 50% 4%, rgba(16, 66, 48, 0.55) 0%, transparent 62%),
+      radial-gradient(ellipse 105% 60% at 22% 34%, rgba(0, 168, 84, 0.42) 0%, transparent 64%),
+      radial-gradient(ellipse 95% 55% at 80% 34%, rgba(0, 160, 195, 0.34) 0%, transparent 64%),
+      radial-gradient(ellipse 90% 55% at 45% 74%, rgba(12, 46, 54, 0.65) 0%, transparent 68%),
+      radial-gradient(ellipse 90% 50% at 64% 88%, rgba(18, 28, 44, 0.68) 0%, transparent 65%),
+      linear-gradient(180deg, #102a24 0%, #0b3a29 26%, #0c2733 55%, #0c1420 80%, #090a0d 100%);
+  }
+
+  /* Sub-page Ambient Horizon Glow */
+  .giga-subhero-backdrop {
+    background:
+      radial-gradient(ellipse 75% 85% at 50% -15%, rgba(0, 255, 102, 0.13) 0%, transparent 70%),
+      radial-gradient(ellipse 65% 70% at 85% 0%, rgba(0, 240, 255, 0.09) 0%, transparent 70%),
+      linear-gradient(180deg, rgba(16, 18, 22, 0.92) 0%, #090a0d 100%);
+  }
+
+  /* Subtle architectural grid lines */
+  .giga-grid-lines {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    background-size: 96px 96px;
+  }
+
+  /* Fine film grain overlay using pure SVG noise */
+  .giga-grain {
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 140 140' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.18'/%3E%3C/svg%3E");
+    mix-blend-mode: overlay;
   }
 }
 
-/* Brutalist geometric borders and shadows */
-.brutal-card {
-  background: #111215;
-  border: 1px solid #27272a;
-  box-shadow: 4px 4px 0px #000000;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+/* Proof Marquee */
+.giga-marquee-mask {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 10%, #000 90%, transparent 100%);
 }
 
-.brutal-card:hover {
-  border-color: #3f3f46;
-  box-shadow: 6px 6px 0px #00ff66;
-  transform: translate(-2px, -2px);
+@keyframes giga-marquee-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
 }
 
-.brutal-card-cyan:hover {
-  border-color: #3f3f46;
-  box-shadow: 6px 6px 0px #00f0ff;
-  transform: translate(-2px, -2px);
+.giga-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: giga-marquee-scroll 42s linear infinite;
 }
 
-.brutal-card-amber:hover {
-  border-color: #3f3f46;
-  box-shadow: 6px 6px 0px #f59e0b;
-  transform: translate(-2px, -2px);
+.giga-marquee-track:hover {
+  animation-play-state: paused;
 }
 
-.brutal-btn {
-  font-family: var(--font-mono);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.625rem 1.25rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 0.8125rem;
-  border: 1px solid #3f3f46;
-  background-color: #18181b;
-  color: #f4f4f5;
-  box-shadow: 3px 3px 0px #000000;
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-  cursor: pointer;
-  user-select: none;
+/* Conic Beam Illuminated Input Well in FOSS Green + Cyan */
+@property --beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: true;
 }
 
-.brutal-btn:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: 5px 5px 0px #00ff66;
-  background-color: #27272a;
-  color: #ffffff;
+@keyframes giga-beam-spin {
+  to {
+    --beam-angle: 360deg;
+  }
 }
 
-.brutal-btn:active {
-  transform: translate(1px, 1px);
-  box-shadow: 1px 1px 0px #000000;
+.giga-beam-wrap {
+  position: relative;
+  border-radius: 12px;
+  animation: giga-beam-spin 4.2s linear infinite;
 }
 
-.brutal-btn-primary {
-  background-color: #00ff66;
-  color: #000000;
-  border-color: #00ff66;
-  box-shadow: 3px 3px 0px #000000;
+.giga-beam-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 13px;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--beam-angle),
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(0, 255, 102, 0.72) 18%,
+    rgba(0, 240, 255, 0.8) 32%,
+    rgba(245, 158, 11, 0.45) 46%,
+    rgba(255, 255, 255, 0.08) 65%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.72;
+  transition: opacity 0.3s ease;
 }
 
-.brutal-btn-primary:hover {
-  background-color: #22ff77;
-  color: #000000;
-  box-shadow: 5px 5px 0px #ffffff;
+.giga-beam-wrap:focus-within::before,
+.giga-beam-wrap:hover::before {
+  opacity: 1;
 }
 
-.brutal-btn-secondary {
-  background-color: #00f0ff;
-  color: #000000;
-  border-color: #00f0ff;
+.giga-beam-halo {
+  position: absolute;
+  inset: -24px -40px;
+  z-index: -1;
+  border-radius: 40px;
+  pointer-events: none;
+  filter: blur(34px);
+  opacity: 0.2;
+  background: radial-gradient(ellipse 60% 60% at 25% 30%, rgba(0, 255, 102, 0.65), transparent),
+              radial-gradient(ellipse 55% 60% at 75% 75%, rgba(0, 240, 255, 0.55), transparent);
 }
 
-.brutal-btn-secondary:hover {
-  background-color: #38f4ff;
-  color: #000000;
-  box-shadow: 5px 5px 0px #ffffff;
+/* Smooth fade-in & intro/scroll draw animations */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-/* Grid background accent */
-.bg-grid-pattern {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
-  background-size: 24px 24px;
+@keyframes giga-cue-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-.bg-circuit-lines {
-  background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 40px 40px;
+@keyframes giga-grid-sweep {
+  0% { stroke-dashoffset: 900; opacity: 0.7; }
+  65% { stroke-dashoffset: 0; opacity: 0.45; }
+  100% { stroke-dashoffset: 0; opacity: 0.14; }
 }
 
-/* Terminal marquee & blink */
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+@keyframes giga-signal-flow {
+  to { stroke-dashoffset: -36; }
 }
 
-.animate-cursor-blink {
-  animation: blink 1s step-start infinite;
+@keyframes giga-story-lead {
+  from { clip-path: inset(0 100% 0 0); opacity: 0.2; }
+  to { clip-path: inset(0 0 0 0); opacity: 1; }
 }
 
-/* Scrollbar */
+@keyframes giga-scroll-drop {
+  0% { transform: translateY(-100%); opacity: 0; }
+  25% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translateY(220%); opacity: 0; }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.giga-cue-1 {
+  animation: giga-cue-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+}
+
+.giga-cue-2 {
+  animation: giga-cue-rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+}
+
+.giga-cue-3 {
+  animation: giga-cue-rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both;
+}
+
+.giga-grid-line-anim {
+  stroke-dasharray: 900;
+  stroke-dashoffset: 900;
+  animation: giga-grid-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.giga-signal-dash {
+  stroke-dasharray: 6 6;
+  animation: giga-signal-flow 1.4s linear infinite;
+}
+
+.giga-lead-draw {
+  animation: giga-story-lead 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.giga-scroll-pulse {
+  animation: giga-scroll-drop 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .giga-marquee-track,
+  .giga-beam-wrap,
+  .giga-cue-1,
+  .giga-cue-2,
+  .giga-cue-3,
+  .giga-grid-line-anim,
+  .giga-signal-dash,
+  .giga-lead-draw,
+  .giga-scroll-pulse {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
+
+/* Custom sleek dark scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #090a0b;
-  border-left: 1px solid #1f2023;
+  background: #090a0d;
 }
 
 ::-webkit-scrollbar-thumb {
   background: #27272a;
-  border: 1px solid #000;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

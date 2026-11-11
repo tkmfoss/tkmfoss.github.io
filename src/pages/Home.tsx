@@ -1,110 +1,156 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ArrowUpRight,
-  Terminal,
-  Users,
   Calendar,
   ChevronRight,
   GitBranch,
   Code2,
   BookOpen,
-  Sparkles,
   Clock,
-  Maximize2,
-  MapPin,
-  X
+  CheckCircle2,
+  Users,
+  Copy,
+  Check,
+  Terminal,
+  ArrowUp,
 } from 'lucide-react';
 import {
   subscribeLiveEvents,
   subscribeLiveExecom,
   subscribeLiveProjects,
-  getCachedProjects
+  subscribeLiveReports,
+  getCachedProjects,
 } from '../services/dataService';
 import type { ExecomGroups } from '../services/dataService';
-import type { FosEvent, FossProject } from '../types';
+import type { FosEvent, FossProject, PostEventReport } from '../types';
 import { PosterLightbox } from '../components/PosterLightbox';
+import { EventDetailsModal } from '../components/EventDetailsModal';
+import { HeroAuroraCanvas } from '../components/HeroAuroraCanvas';
+import { ScrollLatticeLines } from '../components/ScrollLatticeLines';
+import { ScrollReveal } from '../components/ScrollReveal';
+import { FossLoopSection } from '../components/FossLoopSection';
+import { isEventPast, formatEventDate } from '../utils/dateUtils';
 
 interface HomeProps {
   onSelectTab: (tab: string) => void;
+  onOpenTerminal: () => void;
 }
 
 type EventStatusTab = 'ALL' | 'UPCOMING' | 'COMPLETED';
 type ResourceTab = 'PROJECTS' | 'RESOURCES';
 
-// Helper to determine if an event date has passed
-export const isEventPast = (dateStr?: string, status?: string): boolean => {
-  if (dateStr) {
-    const todayStr = new Date().toISOString().split('T')[0];
-    if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
-      return dateStr < todayStr;
-    }
-    const parsed = new Date(dateStr);
-    if (!isNaN(parsed.getTime())) {
-      return parsed.getTime() < new Date(todayStr).getTime();
-    }
-  }
-  return status === 'COMPLETED';
-};
-
-// Formats ISO YYYY-MM-DD or raw strings into readable presentation date
-export const formatEventDate = (dateStr?: string): string => {
-  if (!dateStr) return '';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    try {
-      const [year, month, day] = dateStr.split('-');
-      const dateObj = new Date(Number(year), Number(month) - 1, Number(day));
-      return dateObj.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric'
-      });
-    } catch {
-      return dateStr;
-    }
-  }
-  return dateStr;
-};
-
-export const Home: React.FC<HomeProps> = ({ onSelectTab }) => {
+export const Home: React.FC<HomeProps> = ({ onSelectTab, onOpenTerminal }) => {
   const [events, setEvents] = useState<FosEvent[]>([]);
+  const [reports, setReports] = useState<PostEventReport[]>([]);
   const [execomState, setExecomState] = useState<ExecomGroups>({ current: [], past: [] });
   const [projects, setProjects] = useState<FossProject[]>(getCachedProjects());
   const [eventTab, setEventTab] = useState<EventStatusTab>('ALL');
   const [resourceTab, setResourceTab] = useState<ResourceTab>('PROJECTS');
-  const [posterPreview, setPosterPreview] = useState<{ url: string; title: string; date?: string; category?: string } | null>(null);
+  const [activePillar, setActivePillar] = useState<number>(0);
+  const [activeJourneyStep, setActiveJourneyStep] = useState<number>(0);
+  const [copiedRepoId, setCopiedRepoId] = useState<string | null>(null);
+  const [notifyEmail, setNotifyEmail] = useState('');
+  const [notifySent, setNotifySent] = useState(false);
+
+  // Scroll & Intro Choreography State
+  const [reducedMotion] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
+  const [nightProgress, setNightProgress] = useState(0);
+  const [storyParallax, setStoryParallax] = useState({ offset: 0, zoom: 1, opacity: 1 });
+  const [storyDrawn, setStoryDrawn] = useState(reducedMotion);
+  const [manualJourneyLock, setManualJourneyLock] = useState(false);
+
+  const heroRef = useRef<HTMLElement>(null);
+  const introRef = useRef<HTMLElement>(null);
+  const journeyRef = useRef<HTMLElement>(null);
+  const storyRef = useRef<HTMLElement>(null);
+
+  const [posterPreview, setPosterPreview] = useState<{
+    url: string;
+    title: string;
+    date?: string;
+    category?: string;
+  } | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<FosEvent | null>(null);
 
   useEffect(() => {
-    const unsubEvents = subscribeLiveEvents((liveList) => {
-      setEvents(liveList);
-    });
-    const unsubExecom = subscribeLiveExecom((data) => {
-      setExecomState(data);
-    });
-    const unsubProjects = subscribeLiveProjects((liveProjects) => {
-      setProjects(liveProjects);
-    });
+    const unsubEvents = subscribeLiveEvents((liveList) => setEvents(liveList));
+    const unsubExecom = subscribeLiveExecom((data) => setExecomState(data));
+    const unsubProjects = subscribeLiveProjects((liveProjects) => setProjects(liveProjects));
+    const unsubReports = subscribeLiveReports((liveReports) => setReports(liveReports));
 
     return () => {
       unsubEvents();
       unsubExecom();
       unsubProjects();
+      unsubReports();
     };
   }, []);
 
-  // Classify events into Upcoming and Completed
+  // Scroll choreography: hero night fade, story lens zoom/parallax, journey step sync
+  useEffect(() => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) return;
+
+    let raf = 0;
+    const updateScroll = () => {
+      const y = window.scrollY;
+      const vh = window.innerHeight || 800;
+
+      // 1. Hero aurora dim as user scrolls out of hero
+      const heroH = heroRef.current?.offsetHeight || vh;
+      const night = Math.min(1, Math.max(0, y / (heroH * 0.72)));
+      setNightProgress(night);
+
+      // 2. Story lens zoom & parallax
+      if (storyRef.current) {
+        const rect = storyRef.current.getBoundingClientRect();
+        const prog = Math.min(1, Math.max(0, (vh - rect.top) / (vh + rect.height)));
+        setStoryParallax({
+          offset: (prog - 0.5) * -36,
+          zoom: 1 + prog * 0.08,
+          opacity: Math.min(1, 0.45 + prog * 1.15),
+        });
+        if (rect.top < vh * 0.78) {
+          setStoryDrawn(true);
+        }
+      }
+
+      // 3. Auto-advance growth loop step gently while scrolling through #how (unless manually clicked)
+      if (!manualJourneyLock && journeyRef.current) {
+        const jRect = journeyRef.current.getBoundingClientRect();
+        if (jRect.top < vh * 0.65 && jRect.bottom > vh * 0.25) {
+          const jProg = Math.min(0.999, Math.max(0, (vh * 0.65 - jRect.top) / (jRect.height * 0.72)));
+          const stepIdx = Math.min(4, Math.floor(jProg * 5));
+          setActiveJourneyStep(stepIdx);
+        }
+      }
+
+      raf = 0;
+    };
+
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(updateScroll);
+    };
+
+    updateScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [manualJourneyLock]);
+
   const { upcomingEvents, completedEvents } = useMemo(() => {
     const upcoming: FosEvent[] = [];
     const completed: FosEvent[] = [];
-
     events.forEach((ev) => {
-      if (isEventPast(ev.date, ev.status)) {
-        completed.push(ev);
-      } else {
-        upcoming.push(ev);
-      }
+      if (isEventPast(ev.date, ev.status)) completed.push(ev);
+      else upcoming.push(ev);
     });
-
     return { upcomingEvents: upcoming, completedEvents: completed };
   }, [events]);
 
@@ -119,818 +165,1442 @@ export const Home: React.FC<HomeProps> = ({ onSelectTab }) => {
     }
   }, [eventTab, events, upcomingEvents, completedEvents]);
 
+  const selectedEventReport = useMemo(() => {
+    if (!selectedEvent) return null;
+    return (
+      reports.find(
+        (r) =>
+          r.eventId === selectedEvent.id ||
+          r.title.toLowerCase() === selectedEvent.title.toLowerCase()
+      ) || null
+    );
+  }, [selectedEvent, reports]);
+
+  const pillars = [
+    {
+      num: '01',
+      title: 'GNU/Linux & CLI Productivity',
+      summary:
+        'Hands-on dual-boot clinics, shell scripting, Neovim configurations, and demystifying the Linux kernel for day-to-day engineering workflows.',
+      stack: 'ARCH • DEBIAN • FEDORA',
+      command: '$ sudo pacman -Syu && nvim ~/.config/init.lua',
+      diagramLabel: 'KERNEL // WORKSTATION_STACK',
+      diagramNodes: ['UEFI / Dual-Boot', 'Linux Kernel 6.x', 'Shell + Neovim'],
+      accentColor: '#00ff66',
+    },
+    {
+      num: '02',
+      title: 'Open Source Sprints',
+      summary:
+        'Structured mentorship during FOSSSoC (Season of Commits) and Hacktoberfest, taking students from git init to merged upstream pull requests.',
+      stack: 'GIT • GITHUB • CODE REVIEWS',
+      command: '$ git checkout -b feat/patch && git commit -s',
+      diagramLabel: 'WORKFLOW // UPSTREAM_PR_PIPELINE',
+      diagramNodes: ['Fork & Clone', 'Signed Commit (-s)', 'Upstream Merge'],
+      accentColor: '#00f0ff',
+    },
+    {
+      num: '03',
+      title: 'Digital Freedom & Autonomy',
+      summary:
+        'Championing decentralized software, self-hosting, open data formats, and ethical technology free from corporate vendor lock-in.',
+      stack: 'FOUR FREEDOMS • PRIVACY',
+      command: '$ cat /etc/foss-charter --license=GPL-3.0',
+      diagramLabel: 'CHARTER // FREEDOM_0_TO_3',
+      diagramNodes: ['Inspect Source', 'Modify Locally', 'Share Freely'],
+      accentColor: '#f59e0b',
+    },
+  ];
+
+  const journeySteps = [
+    {
+      num: '01',
+      label: 'Student attends Linux clinic',
+      tag: 'DUAL-BOOT & SETUP',
+      title: 'Zero-fear GNU/Linux onboarding',
+      log: [
+        '$ lsblk -f /dev/nvme0n1',
+        '[ok] EFI partition verified (512M)',
+        '[ok] Fedora / Arch base system installed',
+        '[ok] Wi-Fi, audio & dev toolchains ready',
+      ],
+      note: 'APJ Computer Centre · Bring your laptop, leave with a clean dual-boot.',
+    },
+    {
+      num: '02',
+      label: 'Masters Git & terminal tools',
+      tag: 'CLI FLUENCY',
+      title: 'From GUI reliance to keyboard-first craft',
+      log: [
+        '$ git config --global user.signoff true',
+        '$ tmux new -s foss-sprint',
+        '[ok] Branching, rebasing & conflict resolution',
+        '[ok] SSH keys + GPG commit signing configured',
+      ],
+      note: 'Weekly peer-led shell & Git workshops across all engineering departments.',
+    },
+    {
+      num: '03',
+      label: 'Ships first upstream PR',
+      tag: 'FOSSSOC // SEASON OF COMMITS',
+      title: 'Real contributions to live repositories',
+      log: [
+        '$ git push origin fix/issue-142',
+        '[ci] Build & lint checks passed (0 errors)',
+        '[review] Maintainer approved PR #148',
+        '[merged] Commit landed in main branch',
+      ],
+      note: 'Mentors guide issue triage, clean commits, and code review etiquette.',
+    },
+    {
+      num: '04',
+      label: 'Builds in campus hackathons',
+      tag: 'FOSSMEET & SPRINTS',
+      title: 'Collaborative shipping under open licenses',
+      log: [
+        '$ license-check --require="GPL-3.0 OR MIT"',
+        '[ok] Public repository initialized on github.com/tkmfoss',
+        '[ok] Hardware + software prototypes demoed live',
+        '[ok] Documentation & README published openly',
+      ],
+      note: 'Open hardware, campus utilities, bots, and reproducible student builds.',
+    },
+    {
+      num: '05',
+      label: 'Mentors the next cohort',
+      tag: 'CONTINUOUS LOOP',
+      title: 'Knowledge passes forward without gatekeeping',
+      log: [
+        '$ foss-cell cohort --status',
+        '[info] 500+ community commits merged',
+        '[info] 35+ alumni stewards across cohorts',
+        '[ready] Next batch onboarding open',
+      ],
+      note: 'Every contributor becomes a mentor for incoming first-year students.',
+    },
+  ];
+
   const curatedResources = [
     {
       title: 'GNU/Linux Dual-Boot & Distro Guide',
       category: 'Operating Systems',
-      description: 'Step-by-step walkthrough for safely partitioning and installing Fedora, Ubuntu, or Arch Linux alongside Windows on modern UEFI laptops.',
+      description:
+        'Step-by-step walkthrough for safely partitioning and installing Fedora, Ubuntu, or Arch Linux alongside Windows on modern UEFI laptops.',
       link: 'https://wiki.archlinux.org/title/Installation_guide',
-      badge: 'ESSENTIAL'
+      badge: 'ESSENTIAL',
     },
     {
       title: 'Interactive Git & GitHub Workflow Cheatsheet',
       category: 'Developer Tools',
-      description: 'Master branch strategies, rebasing, resolving merge conflicts, and writing clean semantic commit messages for upstream contributions.',
+      description:
+        'Master branch strategies, rebasing, resolving merge conflicts, and writing clean semantic commit messages for upstream contributions.',
       link: 'https://ohshitgit.com/',
-      badge: 'CLI SKILLS'
+      badge: 'CLI SKILLS',
     },
     {
       title: 'FOSS Software Alternatives Matrix',
       category: 'Libre Applications',
-      description: 'Replace proprietary lock-in with libre tools: Blender for 3D, Krita/GIMP for graphics, LibreOffice for documents, and VS Code OSS.',
+      description:
+        'Replace proprietary lock-in with libre tools: Blender for 3D, Krita/GIMP for graphics, LibreOffice for documents, and VS Code OSS.',
       link: 'https://www.osalt.com/',
-      badge: 'TOOLKIT'
+      badge: 'TOOLKIT',
     },
     {
       title: 'Open Source Licensing Simplified (GPL vs MIT)',
       category: 'Legal & Ethics',
-      description: 'Understand copyleft vs permissive licenses, patent grants, and how to choose the right software license for your college projects.',
+      description:
+        'Understand copyleft vs permissive licenses, patent grants, and how to choose the right software license for your college projects.',
       link: 'https://choosealicense.com/',
-      badge: 'LEGAL'
-    }
+      badge: 'LEGAL',
+    },
   ];
 
-  return (
-    <div className="space-y-12 sm:space-y-16 py-4 sm:py-8 font-sans">
-      {/* 1. Hero Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="p-6 sm:p-8 lg:p-10 border-2 border-[#2b2c31] bg-[#101115] relative overflow-hidden shadow-[4px_4px_0px_#000000]">
-          {/* Status Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#232429] font-mono text-[11px] text-neutral-400">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 bg-[#00ff66] inline-block animate-pulse"></span>
-              <span className="text-[#00ff66] font-bold">SYSTEM ACTIVE</span>
-              <span className="hidden sm:inline text-neutral-600">//</span>
-              <span className="hidden sm:inline">TKMCE KOLLAM</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="px-2 py-0.5 bg-[#18191e] border border-[#303138] text-[10px]">GNU GPL v3</span>
-              <span className="text-neutral-500 hidden xs:inline">EST. 2012</span>
-            </div>
-          </div>
+  const marqueeItems = [
+    'GNU/LINUX',
+    'ARCH LINUX',
+    'DEBIAN',
+    'FEDORA',
+    'GIT',
+    'NEOVIM',
+    'PYTHON',
+    'RUST',
+    'GNU GPL v3',
+    'FOSSMEET',
+    'FOSSSoC',
+    'SEASON OF COMMITS',
+    'TKMCE KOLLAM',
+  ];
 
-          {/* Hero Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 pt-6 sm:pt-8 items-center">
-            {/* Left Column: Heading and Mission */}
-            <div className="lg:col-span-7 space-y-4">
-              <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-[#1a1b20] border border-[#363842] text-[#00f0ff] font-mono text-[11px]">
-                <Sparkles size={13} className="text-[#00f0ff]" />
-                <span>FREE &amp; OPEN SOURCE SOFTWARE CELL</span>
+  const handleCopyClone = (id: string, url: string) => {
+    navigator.clipboard.writeText(`git clone ${url}.git`);
+    setCopiedRepoId(id);
+    setTimeout(() => setCopiedRepoId(null), 2000);
+  };
+
+  const handleNotifySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (notifyEmail.trim()) {
+      setNotifySent(true);
+    }
+  };
+
+  const activeStep = journeySteps[activeJourneyStep];
+  const currentPillar = pillars[activePillar];
+
+  return (
+    <div className="bg-[#090a0d] text-[#e4e4e7] relative">
+      {/* Scroll-driven vertical lattice guide lines */}
+      <ScrollLatticeLines />
+
+      {/* 1. MINIMAL FULL-VIEWPORT HERO: WebGL Aurora + Lattice Sweep + FOSS Cell Identity */}
+      <section
+        ref={heroRef}
+        className="relative overflow-hidden giga-hero-backdrop min-h-[100svh] flex flex-col justify-between pt-24 sm:pt-28 pb-8 sm:pb-10"
+      >
+        {/* Live WebGL Fluted Glass / Domain-Warped Aurora Backdrop */}
+        <HeroAuroraCanvas nightProgress={nightProgress} />
+
+        {/* Subtle Film Grain */}
+        <div aria-hidden="true" className="absolute inset-0 giga-grain pointer-events-none opacity-65" />
+
+        {/* Intro Animated SVG Lattice Grid (draws across hero on load) */}
+        <svg
+          viewBox="0 0 1440 900"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+        >
+          {[169, 353, 536, 720, 904, 1087, 1271].map((x, idx) => (
+            <line
+              key={x}
+              x1={x}
+              y1="0"
+              x2={x}
+              y2="900"
+              pathLength={900}
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth="1"
+              className="giga-grid-line-anim"
+              style={{ animationDelay: `${idx * 35}ms` }}
+            />
+          ))}
+          {[160, 360, 560, 740].map((y, idx) => (
+            <line
+              key={y}
+              x1="0"
+              y1={y}
+              x2="1440"
+              y2={y}
+              pathLength={900}
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth="1"
+              className="giga-grid-line-anim"
+              style={{ animationDelay: `${120 + idx * 45}ms` }}
+            />
+          ))}
+        </svg>
+
+        {/* Top optical balance spacer for fixed header */}
+        <div aria-hidden="true" className="h-4 sm:h-8 shrink-0" />
+
+        {/* Centered Wordmark Lockup */}
+        <div className="relative z-10 max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-14 my-auto">
+          <div
+            className="flex flex-col items-center text-center space-y-5 sm:space-y-6 will-change-transform"
+            style={
+              reducedMotion
+                ? undefined
+                : {
+                    transform: `translateY(${-(nightProgress * 44).toFixed(1)}px) scale(${(
+                      1 -
+                      nightProgress * 0.035
+                    ).toFixed(4)})`,
+                    opacity: Math.max(0, 1 - nightProgress * 1.3),
+                  }
+            }
+          >
+            <div className="giga-eyebrow giga-cue-1 text-white/80">
+              <span>FREE &amp; OPEN SOURCE SOFTWARE CELL</span>
+            </div>
+
+            <h1 className="giga-pixel giga-cue-2 text-[clamp(3.2rem,11vw,8.5rem)] leading-[0.94] text-white select-none">
+              FOSS CELL
+              <span className="block mt-2 sm:mt-3 text-transparent bg-clip-text bg-gradient-to-r from-[#00ff66] via-[#00f0ff] to-white">
+                TKMCE.
+              </span>
+            </h1>
+
+            <p className="giga-cue-3 font-mono text-[11px] sm:text-xs tracking-[0.2em] uppercase text-white/65">
+              TKM COLLEGE OF ENGINEERING · EST. 2012
+            </p>
+          </div>
+        </div>
+
+        {/* Bottom Scroll Reveal Trigger */}
+        <div
+          className="relative z-10 flex justify-center pt-6 shrink-0"
+          style={
+            reducedMotion
+              ? undefined
+              : {
+                  opacity: Math.max(0, 1 - nightProgress * 4),
+                  pointerEvents: nightProgress > 0.25 ? 'none' : 'auto',
+                }
+          }
+        >
+          <button
+            type="button"
+            onClick={() => introRef.current?.scrollIntoView({ behavior: 'smooth' })}
+            aria-label="Scroll down to explore FOSS Cell"
+            className="group p-2 flex flex-col items-center cursor-pointer"
+          >
+            <span
+              aria-hidden="true"
+              className="relative w-px h-9 bg-white/15 overflow-hidden block"
+            >
+              <span className="giga-scroll-pulse absolute inset-x-0 top-0 h-4 bg-gradient-to-b from-transparent via-[#00ff66] to-[#00f0ff]" />
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* 2. OVERVIEW & METRICS: Revealed on Scroll Down */}
+      <section ref={introRef} className="py-20 sm:py-28 bg-[#090a0d] relative">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 space-y-12 sm:space-y-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end">
+            <ScrollReveal className="lg:col-span-7 space-y-4 sm:space-y-5">
+              <div className="giga-eyebrow">
+                <span>OPEN ENGINEERING // KARICODE</span>
               </div>
 
-              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white uppercase leading-[1.1] font-sans">
-                Free Software <br />
+              <h2 className="giga-pixel text-[40px] leading-[42px] sm:text-[56px] sm:leading-[54px] lg:text-[64px] lg:leading-[60px] text-white">
+                Build in{' '}
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00ff66] via-[#00f0ff] to-white">
-                  Community
-                </span> <br />
-                of TKMCE.
-              </h1>
+                  the open.
+                </span>
+              </h2>
+            </ScrollReveal>
 
-              <p className="text-neutral-300 text-sm sm:text-base leading-relaxed max-w-xl">
-                We are an open student collective at TKM College of Engineering. We advocate for GNU/Linux adoption, organize hands-on technical workshops, and mentor students into active open-source contributors.
+            <ScrollReveal delay={120} className="lg:col-span-5 space-y-5 lg:pb-1">
+              <p className="text-[16px] sm:text-[18px] leading-[1.55] text-white/85 max-w-md">
+                Student-run collective at TKM College of Engineering advocating for GNU/Linux,
+                hands-on engineering sprints, and software freedom since 2012.
               </p>
 
-              {/* Action Buttons */}
-              <div className="pt-2 flex flex-col sm:flex-row flex-wrap gap-3 font-mono text-xs">
-                {/* Clear "Join Community" Button */}
+              <div className="flex flex-wrap items-center gap-3">
                 <a
                   href="https://discord.gg/uXrWyWqvWx"
                   target="_blank"
                   rel="noreferrer"
-                  className="brutal-btn-primary px-5 py-3 font-bold flex items-center justify-center gap-2"
+                  className="giga-okey h-10 px-4"
                 >
-                  <Users size={16} />
                   <span>JOIN COMMUNITY</span>
-                  <ArrowUpRight size={14} />
+                  <ArrowUpRight size={13} />
                 </a>
-
                 <button
+                  type="button"
                   onClick={() => onSelectTab('events')}
-                  className="brutal-btn px-5 py-3 bg-[#18191e] text-white hover:text-black flex items-center justify-center gap-2"
+                  className="giga-key h-10 px-4"
                 >
-                  <Calendar size={16} />
+                  <Calendar size={13} className="text-[#00f0ff]" />
                   <span>EXPLORE EVENTS</span>
                 </button>
               </div>
-            </div>
+            </ScrollReveal>
+          </div>
 
-            {/* Right Column: Clean Interactive Status Terminal */}
-            <div className="lg:col-span-5">
-              <div className="border border-[#3f3f46] bg-[#0c0d10] p-4 shadow-[3px_3px_0px_#000000] font-mono text-xs space-y-3">
-                <div className="flex items-center justify-between border-b border-[#23242a] pb-2 text-neutral-400">
-                  <span className="flex items-center gap-2 text-white font-bold">
-                    <Terminal size={14} className="text-[#00ff66]" />
-                    <span>system_status.sh</span>
-                  </span>
-                  <span className="text-[10px] text-[#00ff66] px-1.5 py-0.5 bg-[#102416] border border-[#00ff66]/30">
-                    ONLINE
-                  </span>
-                </div>
+          <ScrollReveal variant="line" delay={80}>
+            <div className="giga-hairline" />
+          </ScrollReveal>
 
-                <div className="space-y-2 text-neutral-300 text-[11px] sm:text-xs">
-                  <div className="flex items-center justify-between py-1 border-b border-[#1a1b20]">
-                    <span className="text-neutral-400">Organization:</span>
-                    <span className="text-white font-bold">FOSS Cell TKMCE</span>
-                  </div>
-                  <div className="flex items-center justify-between py-1 border-b border-[#1a1b20]">
-                    <span className="text-neutral-400">Next Sprint:</span>
-                    <span className="text-[#00ff66] font-bold">Terminal Clinics</span>
-                  </div>
-                  <div className="flex items-center justify-between py-1 border-b border-[#1a1b20]">
-                    <span className="text-neutral-400">Community Node:</span>
-                    <span className="text-[#00f0ff]">discord.gg/uXrWyWqvWx</span>
-                  </div>
-                  <div className="flex items-center justify-between py-1">
-                    <span className="text-neutral-400">Core Philosophy:</span>
-                    <span className="text-amber-400">Liberty, Not Price</span>
-                  </div>
-                </div>
-
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 font-mono">
+            <ScrollReveal delay={80}>
+              <div className="text-2xl sm:text-3xl font-semibold text-[#00ff66] tabular-nums">
+                500+
               </div>
-            </div>
+              <div className="text-[11px] uppercase text-white/60 mt-1">Commits merged</div>
+            </ScrollReveal>
+            <ScrollReveal delay={150}>
+              <div className="text-2xl sm:text-3xl font-semibold text-[#00f0ff] tabular-nums">
+                100%
+              </div>
+              <div className="text-[11px] uppercase text-white/60 mt-1">Free &amp; open source</div>
+            </ScrollReveal>
+            <ScrollReveal delay={220}>
+              <div className="text-2xl sm:text-3xl font-semibold text-white tabular-nums">
+                {events.length > 0 ? events.length : '20+'}
+              </div>
+              <div className="text-[11px] uppercase text-white/60 mt-1">Events &amp; workshops</div>
+            </ScrollReveal>
+            <ScrollReveal delay={290}>
+              <div className="text-2xl sm:text-3xl font-semibold text-[#f59e0b] tabular-nums">
+                2012
+              </div>
+              <div className="text-[11px] uppercase text-white/60 mt-1">Established at TKMCE</div>
+            </ScrollReveal>
           </div>
 
-          {/* Metrics Strip */}
-          <div className="mt-8 pt-6 border-t border-[#232429] grid grid-cols-2 md:grid-cols-4 gap-4 font-mono">
-            <div className="space-y-0.5">
-              <div className="text-2xl sm:text-3xl font-extrabold text-[#00ff66]">500+</div>
-              <div className="text-[11px] text-neutral-400 uppercase tracking-wider">// COMMITS MERGED</div>
+          {/* Flagship Initiative: FOSSSoC (Season of Commits) */}
+          <ScrollReveal delay={180}>
+            <div className="giga-well p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[#00ff66]/25">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
+                  <span className="px-2 py-0.5 rounded bg-[#00ff66]/15 text-[#00ff66] border border-[#00ff66]/35 font-bold">
+                    FLAGSHIP SPRINT
+                  </span>
+                  <span className="text-[#00f0ff]">FOSSSoC // SEASON OF COMMITS</span>
+                </div>
+                <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-3xl">
+                  Competitive multi-week open-source contribution sprint at TKMCE featuring Git and
+                  GitHub onboarding, hands-on mentoring, and a live weekly commit leaderboard.
+                </p>
+              </div>
+              <a
+                href="https://tkmfoss.github.io/FOSSSoC-S1/"
+                target="_blank"
+                rel="noreferrer"
+                className="giga-key h-9 px-4 shrink-0 self-start sm:self-center text-[#00ff66] border-[#00ff66]/35"
+              >
+                <span>VISIT FOSSSOC S1</span>
+                <ArrowUpRight size={12} />
+              </a>
             </div>
-            <div className="space-y-0.5">
-              <div className="text-2xl sm:text-3xl font-extrabold text-[#00f0ff]">100%</div>
-              <div className="text-[11px] text-neutral-400 uppercase tracking-wider">// OPEN SOURCE</div>
-            </div>
-            <div className="space-y-0.5">
-              <div className="text-2xl sm:text-3xl font-extrabold text-white">20+</div>
-              <div className="text-[11px] text-neutral-400 uppercase tracking-wider">// WORKSHOPS</div>
-            </div>
-            <div className="space-y-0.5">
-              <div className="text-2xl sm:text-3xl font-extrabold text-[#f59e0b]">2012</div>
-              <div className="text-[11px] text-neutral-400 uppercase tracking-wider">// ESTABLISHED</div>
-            </div>
-          </div>
+          </ScrollReveal>
         </div>
       </section>
 
-      {/* 2. Core Pillars (Shortened "What We Do" Section) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="mb-6 pb-3 border-b-2 border-[#27272a] flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-          <div>
-            <div className="font-mono text-xs text-[#00ff66] uppercase tracking-wider">// MISSION ARCHITECTURE</div>
-            <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold text-white tracking-tight">
-              What We Do at FOSS Cell
-            </h2>
-          </div>
-          <button
-            onClick={() => onSelectTab('manifesto')}
-            className="font-mono text-xs text-neutral-400 hover:text-[#00ff66] flex items-center gap-1 cursor-pointer self-start sm:self-auto"
-          >
-            <span>READ OUR MANIFESTO</span>
-            <ChevronRight size={14} />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
-          {/* Card 1 */}
-          <div className="brutal-card p-5 space-y-3 flex flex-col justify-between">
-            <div>
-              <div className="w-10 h-10 bg-[#16291a] border border-[#00ff66]/40 text-[#00ff66] flex items-center justify-center font-mono font-bold text-sm mb-3">
-                01
-              </div>
-              <h3 className="font-bold text-base text-white">GNU/Linux &amp; CLI Productivity</h3>
-              <p className="text-neutral-300 text-xs sm:text-sm mt-1.5 leading-relaxed">
-                Hands-on dual-boot clinics, shell scripting, Neovim setups, and demystifying the Linux kernel for day-to-day engineering workflows.
-              </p>
-            </div>
-            <div className="font-mono text-[11px] text-[#00ff66] pt-2 border-t border-[#232429]">
-              // ARCH &bull; DEBIAN &bull; FEDORA
-            </div>
-          </div>
-
-          {/* Card 2 */}
-          <div className="brutal-card p-5 space-y-3 flex flex-col justify-between">
-            <div>
-              <div className="w-10 h-10 bg-[#0e222a] border border-[#00f0ff]/40 text-[#00f0ff] flex items-center justify-center font-mono font-bold text-sm mb-3">
-                02
-              </div>
-              <h3 className="font-bold text-base text-white">Open Source Sprints</h3>
-              <p className="text-neutral-300 text-xs sm:text-sm mt-1.5 leading-relaxed">
-                Structured mentorship during Season of Commits and Hacktoberfest, taking students from git init to merged upstream pull requests.
-              </p>
-            </div>
-            <div className="font-mono text-[11px] text-[#00f0ff] pt-2 border-t border-[#232429]">
-              // GIT &bull; GITHUB &bull; CODE REVIEWS
-            </div>
-          </div>
-
-          {/* Card 3 */}
-          <div className="brutal-card p-5 space-y-3 flex flex-col justify-between">
-            <div>
-              <div className="w-10 h-10 bg-[#291e12] border border-[#f59e0b]/40 text-[#f59e0b] flex items-center justify-center font-mono font-bold text-sm mb-3">
-                03
-              </div>
-              <h3 className="font-bold text-base text-white">Digital Freedom &amp; Autonomy</h3>
-              <p className="text-neutral-300 text-xs sm:text-sm mt-1.5 leading-relaxed">
-                Championing decentralized software, self-hosting, open data formats, and ethical technology free from corporate vendor lock-in.
-              </p>
-            </div>
-            <div className="font-mono text-[11px] text-[#f59e0b] pt-2 border-t border-[#232429]">
-              // FOUR FREEDOMS &bull; PRIVACY
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Dispatches & Events (Clearly Separating Upcoming / Ongoing / Completed) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 pb-3 border-b-2 border-[#27272a]">
-          <div>
-            <div className="font-mono text-xs text-[#00f0ff] uppercase tracking-wider">// DISPATCH LOGS</div>
-            <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold text-white tracking-tight">
-              Events &amp; Workshops
-            </h2>
-          </div>
-
-          {/* Clear Sub-section Status Filters */}
-          <div className="flex items-center gap-1.5 font-mono text-xs flex-wrap">
-            <button
-              onClick={() => setEventTab('ALL')}
-              className={`px-3 py-1.5 border transition-all cursor-pointer ${eventTab === 'ALL'
-                  ? 'bg-white text-black font-bold border-white'
-                  : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
-                }`}
-            >
-              ALL ({events.length})
-            </button>
-
-            <button
-              onClick={() => setEventTab('UPCOMING')}
-              className={`px-3 py-1.5 border transition-all cursor-pointer flex items-center gap-1.5 ${eventTab === 'UPCOMING'
-                  ? 'bg-[#00f0ff] text-black font-bold border-[#00f0ff]'
-                  : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
-                }`}
-            >
-              <span>UPCOMING</span>
-              <span className="text-[10px] px-1 bg-black text-[#00f0ff] font-bold">
-                {upcomingEvents.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setEventTab('COMPLETED')}
-              className={`px-3 py-1.5 border transition-all cursor-pointer ${eventTab === 'COMPLETED'
-                  ? 'bg-neutral-300 text-black font-bold border-neutral-300'
-                  : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
-                }`}
-            >
-              COMPLETED ({completedEvents.length})
-            </button>
-          </div>
-        </div>
-
-        {/* Event Cards Grid */}
-        {displayedEvents.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {displayedEvents.slice(0, 3).map((event) => {
-              const isPast = isEventPast(event.date, event.status);
-              const isUpcoming = !isPast;
-
-              return (
-                <div
-                  key={event.id}
-                  className="brutal-card flex flex-col justify-between overflow-hidden group"
-                >
-                  {/* Poster Graphic - Full Size Uncropped (1:1 Square) */}
+      {/* 3. PROOF / ECOSYSTEM MARQUEE */}
+      <section className="py-7 sm:py-9 bg-[#090a0d] relative">
+        <ScrollReveal variant="line" className="mb-7 sm:mb-9">
+          <div className="giga-hairline" />
+        </ScrollReveal>
+        <ScrollReveal variant="fade">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14">
+            <div className="overflow-hidden giga-marquee-mask">
+              <div className="giga-marquee-track items-center">
+                {[...marqueeItems, ...marqueeItems].map((item, idx) => (
                   <div
-                    onClick={() => setSelectedEvent(event)}
-                    className="relative aspect-square bg-[#08090b] border-b border-[#27272a] overflow-hidden flex items-center justify-center cursor-pointer group/poster"
-                    title="Click to view event details"
+                    key={`${item}-${idx}`}
+                    className="flex items-center gap-10 sm:gap-16 pr-10 sm:pr-16 font-mono text-xs sm:text-[13px] tracking-[0.14em] text-[#e4e4e7]/50 hover:text-[#00ff66] transition-colors whitespace-nowrap select-none"
+                  >
+                    <span>{item}</span>
+                    <span className="w-1 h-1 rounded-full bg-[#00ff66]/70" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </ScrollReveal>
+        <ScrollReveal variant="line" className="mt-7 sm:mt-9">
+          <div className="giga-hairline" />
+        </ScrollReveal>
+      </section>
+
+      {/* 4. MISSION ARCHITECTURE (01 / 02 / 03 Platform Showcase + Fine-Line Blueprint) */}
+      <section className="py-16 sm:py-24 bg-[#090a0d]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 space-y-10 sm:space-y-14">
+          <ScrollReveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-3">
+              <div className="giga-eyebrow">
+                <span>MISSION ARCHITECTURE</span>
+              </div>
+              <h2 className="giga-pixel text-3xl sm:text-5xl text-white leading-tight">
+                What we build at FOSS Cell.
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectTab('manifesto')}
+              className="giga-key h-10 px-4 self-start sm:self-auto"
+            >
+              <span>READ MANIFESTO</span>
+              <ChevronRight size={14} className="text-[#00ff66]" />
+            </button>
+          </ScrollReveal>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
+            {/* Left 01-03 Selectable Stack */}
+            <div className="lg:col-span-5 flex flex-col justify-between gap-3">
+              {pillars.map((pillar, idx) => {
+                const isSelected = activePillar === idx;
+                return (
+                  <ScrollReveal key={pillar.num} delay={idx * 90}>
+                    <button
+                      type="button"
+                      onClick={() => setActivePillar(idx)}
+                      className={`w-full text-left p-5 rounded-xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-gradient-to-br from-[#12141a] to-[#0b0c10] border-[#00ff66]/40 shadow-[0_12px_32px_rgba(0,0,0,0.6)]'
+                          : 'bg-[#0e1014] border-[#27272a] hover:border-[#3f3f46]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-4">
+                        <span
+                          className="font-mono text-xs pt-0.5 font-semibold"
+                          style={{ color: isSelected ? pillar.accentColor : 'rgba(228,228,231,0.4)' }}
+                        >
+                          {pillar.num}
+                        </span>
+                        <div className="space-y-1.5 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-base sm:text-lg font-medium text-white">
+                              {pillar.title}
+                            </h3>
+                          </div>
+                          <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
+                            {pillar.summary}
+                          </p>
+                          <div
+                            className="pt-2 font-mono text-[10px] tracking-wider"
+                            style={{ color: isSelected ? pillar.accentColor : 'rgba(228,228,231,0.45)' }}
+                          >
+                            {pillar.stack}
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  </ScrollReveal>
+                );
+              })}
+            </div>
+
+            {/* Right Recessed Fine-Line Engineering Blueprint Panel */}
+            <ScrollReveal variant="scale" delay={140} className="lg:col-span-7">
+              <div className="giga-well h-full p-6 sm:p-8 flex flex-col justify-between gap-6 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5 font-mono text-[11px] text-neutral-400">
+                  <span className="text-white">
+                    <span>{currentPillar.diagramLabel}</span>
+                  </span>
+                  <span style={{ color: currentPillar.accentColor }}>PILLAR_{currentPillar.num}</span>
+                </div>
+
+                {/* Fine-line Technical SVG Blueprint */}
+                <div className="relative py-4 flex items-center justify-center">
+                  <svg
+                    viewBox="0 0 640 220"
+                    className="w-full h-auto max-h-[220px]"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <line
+                      x1="20"
+                      y1="110"
+                      x2="620"
+                      y2="110"
+                      stroke="rgba(228,228,231,0.12)"
+                      strokeDasharray="3 4"
+                    />
+                    <line x1="120" y1="20" x2="120" y2="200" stroke="rgba(228,228,231,0.08)" />
+                    <line x1="320" y1="20" x2="320" y2="200" stroke="rgba(228,228,231,0.08)" />
+                    <line x1="520" y1="20" x2="520" y2="200" stroke="rgba(228,228,231,0.08)" />
+
+                    <path
+                      d="M168 110 H248 M392 110 H472"
+                      stroke={currentPillar.accentColor}
+                      strokeOpacity="0.8"
+                      strokeWidth="1.4"
+                      className="giga-signal-dash"
+                    />
+
+                    <rect
+                      x="44"
+                      y="68"
+                      width="124"
+                      height="84"
+                      rx="10"
+                      fill="rgba(255,255,255,0.025)"
+                      stroke="rgba(228,228,231,0.28)"
+                    />
+                    <circle cx="58" cy="82" r="2.5" fill="#00ff66" />
+                    <text x="58" y="106" fill="#f4f4f0" fontSize="11" fontFamily="Geist Mono, monospace">
+                      01 // INPUT
+                    </text>
+                    <text x="58" y="128" fill="rgba(228,228,231,0.65)" fontSize="11" fontFamily="Geist, sans-serif">
+                      {currentPillar.diagramNodes[0]}
+                    </text>
+
+                    <rect
+                      x="248"
+                      y="54"
+                      width="144"
+                      height="112"
+                      rx="12"
+                      fill="rgba(0,255,102,0.06)"
+                      stroke={currentPillar.accentColor}
+                      strokeOpacity="0.65"
+                    />
+                    <circle cx="264" cy="72" r="3" fill={currentPillar.accentColor} />
+                    <text
+                      x="264"
+                      y="100"
+                      fill={currentPillar.accentColor}
+                      fontSize="11"
+                      fontFamily="Geist Mono, monospace"
+                    >
+                      02 // CORE
+                    </text>
+                    <text x="264" y="124" fill="#ffffff" fontSize="12" fontFamily="Geist, sans-serif">
+                      {currentPillar.diagramNodes[1]}
+                    </text>
+                    <text
+                      x="264"
+                      y="144"
+                      fill="rgba(228,228,231,0.5)"
+                      fontSize="10"
+                      fontFamily="Geist Mono, monospace"
+                    >
+                      TKMCE_OPEN_LAB
+                    </text>
+
+                    <rect
+                      x="472"
+                      y="68"
+                      width="124"
+                      height="84"
+                      rx="10"
+                      fill="rgba(255,255,255,0.025)"
+                      stroke="rgba(228,228,231,0.28)"
+                    />
+                    <circle cx="486" cy="82" r="2.5" fill="#00f0ff" />
+                    <text x="486" y="106" fill="#f4f4f0" fontSize="11" fontFamily="Geist Mono, monospace">
+                      03 // OUTPUT
+                    </text>
+                    <text x="486" y="128" fill="rgba(228,228,231,0.65)" fontSize="11" fontFamily="Geist, sans-serif">
+                      {currentPillar.diagramNodes[2]}
+                    </text>
+                  </svg>
+                </div>
+
+                {/* Command Strip */}
+                <div className="rounded-lg bg-black/70 border border-[#27272a] px-4 py-3 flex items-center justify-between gap-3 font-mono text-xs">
+                  <span className="text-[#00f0ff] truncate">{currentPillar.command}</span>
+                  <span className="text-[10px] text-[#00ff66] shrink-0">VERIFIED</span>
+                </div>
+              </div>
+            </ScrollReveal>
+          </div>
+        </div>
+      </section>
+
+      {/* 4B. STICKY 3-STAGE FIBER & CLUSTER LOOP (Build / Observe / Improve) */}
+      <FossLoopSection onSelectTab={onSelectTab} />
+
+      {/* 5. INTERACTIVE JOURNEY CONSOLE */}
+      <section
+        ref={journeyRef}
+        className="py-20 sm:py-28 relative overflow-hidden bg-[radial-gradient(ellipse_90%_70%_at_50%_50%,rgba(0,115,72,0.2)_0%,rgba(12,24,30,0.48)_48%,#090a0d_100%)]"
+      >
+        <div className="absolute top-0 left-0 right-0">
+          <ScrollReveal variant="line">
+            <div className="giga-hairline" />
+          </ScrollReveal>
+        </div>
+
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          {/* Left Column */}
+          <ScrollReveal className="lg:col-span-6 space-y-8">
+            <div className="space-y-4">
+              <div className="giga-eyebrow">
+                <span>STUDENT GROWTH LOOP</span>
+              </div>
+              <h2 className="giga-pixel text-3xl sm:text-5xl text-white leading-[1.08]">
+                Contributors that keep
+                <br />
+                leveling up.
+              </h2>
+              <p className="text-sm sm:text-base text-neutral-300 max-w-md leading-relaxed">
+                Linux installations, Git fluency, upstream PRs, and campus sprints, built step by
+                step alongside student mentors.
+              </p>
+            </div>
+
+            <div className="relative border-t border-white/[0.1] divide-y divide-white/[0.1]">
+              {/* Sliding Left Active Indicator Rail */}
+              <div
+                aria-hidden="true"
+                className="hidden sm:block absolute left-0 top-0 w-[2px] h-[52px] bg-[#00ff66] shadow-[0_0_12px_rgba(0,255,102,0.7)] transition-transform duration-300 ease-out pointer-events-none"
+                style={{ transform: `translateY(${activeJourneyStep * 52}px)` }}
+              />
+              {journeySteps.map((step, idx) => {
+                const isSelected = activeJourneyStep === idx;
+                return (
+                  <button
+                    key={step.num}
+                    type="button"
+                    onClick={() => {
+                      setManualJourneyLock(true);
+                      setActiveJourneyStep(idx);
+                    }}
+                    className={`w-full h-[52px] px-3 flex items-center justify-between gap-4 text-left transition-colors cursor-pointer ${
+                      isSelected ? 'text-white bg-white/[0.02]' : 'text-neutral-400 hover:text-neutral-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-5 min-w-0">
+                      <span
+                        className={`font-mono text-xs shrink-0 ${
+                          isSelected ? 'text-[#00ff66]' : 'text-neutral-500'
+                        }`}
+                      >
+                        {step.num}
+                      </span>
+                      <span className="text-sm sm:text-[15px] font-normal truncate">
+                        {step.label}
+                      </span>
+                    </div>
+                    {isSelected && (
+                      <span className="font-mono text-[10px] uppercase text-[#00ff66] shrink-0">
+                        ACTIVE
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </ScrollReveal>
+
+          {/* Right Column: Tall OLED Device + Brushed Metal Bottom Bezel */}
+          <ScrollReveal variant="scale" delay={140} className="lg:col-span-6">
+            <div className="max-w-[520px] mx-auto rounded-xl overflow-hidden border border-[#27272a] shadow-[0_32px_80px_rgba(0,0,0,0.75)] bg-[#090a0d]">
+              <div className="p-5 sm:p-6 min-h-[340px] sm:min-h-[380px] flex flex-col justify-between bg-gradient-to-b from-[#0e1015] to-[#08090c]">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+                    <span className="font-mono text-sm text-neutral-300">
+                      step_{activeStep.num} · {activeStep.tag.toLowerCase()}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#00ff66] uppercase">running</span>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <h3 className="text-lg font-medium text-white">{activeStep.title}</h3>
+                    <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
+                      {activeStep.note}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-black/75 border border-[#27272a] p-4 font-mono text-xs space-y-2">
+                    {activeStep.log.map((line, i) => (
+                      <div
+                        key={i}
+                        className={
+                          line.startsWith('$')
+                            ? 'text-white'
+                            : line.startsWith('[ok]') || line.startsWith('[merged]')
+                            ? 'text-[#00ff66]'
+                            : 'text-[#00f0ff]'
+                        }
+                      >
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-4">
+                  <button
+                    type="button"
+                    onClick={onOpenTerminal}
+                    className="w-full h-11 rounded-lg border border-white/15 hover:border-[#00ff66]/45 bg-white/[0.03] px-4 flex items-center justify-between text-xs font-mono text-neutral-300 hover:text-[#00ff66] transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Terminal size={13} className="text-[#00ff66]" />
+                      <span>Run interactive FOSS shell</span>
+                    </span>
+                    <ArrowUp size={13} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Signature Brushed Dark-Steel Bottom Hardware Bezel */}
+              <div className="px-5 py-3 bg-gradient-to-b from-[#232429] to-[#16171b] border-t border-white/10 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-400 select-none">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-black/50 border border-white/15" />
+                  <span>FOSS CELL</span>
+                </div>
+                <div className="flex items-center gap-2 text-neutral-200">
+                  <span className="w-2 h-2 rounded-full bg-[#00ff66] shadow-[0_0_8px_2px_rgba(0,255,102,0.6)]" />
+                  <span>TKMCE · {activeStep.num}/05</span>
+                </div>
+              </div>
+            </div>
+          </ScrollReveal>
+        </div>
+      </section>
+
+      {/* 6. DISPATCH LOGS: LIVE EVENTS & WORKSHOPS */}
+      <section className="py-16 sm:py-24 bg-[#090a0d] relative">
+        <div className="absolute top-0 left-0 right-0">
+          <ScrollReveal variant="line">
+            <div className="giga-hairline" />
+          </ScrollReveal>
+        </div>
+
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 space-y-8 sm:space-y-10">
+          <ScrollReveal className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-3">
+              <div className="giga-eyebrow">
+                <span>DISPATCH LOGS</span>
+              </div>
+              <h2 className="giga-pixel text-3xl sm:text-5xl text-white">
+                Events &amp; Workshops.
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5 font-mono text-xs flex-wrap">
+              <button
+                type="button"
+                onClick={() => setEventTab('ALL')}
+                className={`px-3.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                  eventTab === 'ALL'
+                    ? 'bg-white text-black border-white font-bold'
+                    : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
+                }`}
+              >
+                ALL ({events.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEventTab('UPCOMING')}
+                className={`px-3.5 py-2 rounded-lg border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  eventTab === 'UPCOMING'
+                    ? 'bg-[#00f0ff] text-black border-[#00f0ff] font-bold'
+                    : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
+                }`}
+              >
+                <span>UPCOMING</span>
+                <span className="text-[10px] px-1.5 py-0.2 rounded bg-black/25">
+                  {upcomingEvents.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEventTab('COMPLETED')}
+                className={`px-3.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                  eventTab === 'COMPLETED'
+                    ? 'bg-neutral-300 text-black border-neutral-300 font-bold'
+                    : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
+                }`}
+              >
+                COMPLETED ({completedEvents.length})
+              </button>
+            </div>
+          </ScrollReveal>
+
+          {displayedEvents.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {displayedEvents.slice(0, 3).map((event, idx) => {
+                const isPast = isEventPast(event.date, event.status);
+                const isUpcoming = !isPast;
+
+                return (
+                  <ScrollReveal key={event.id} delay={idx * 100} className="h-full">
+                    <div className="giga-card h-full flex flex-col justify-between overflow-hidden group">
+                      {/* Uncropped Poster Showcase */}
+                      <div
+                        onClick={() => setSelectedEvent(event)}
+                        className="relative aspect-square bg-[#07080a] border-b border-[#27272a] overflow-hidden flex items-center justify-center cursor-pointer"
+                        title="Click to view event details"
+                      >
+                        <img
+                          src={event.coverImage}
+                          alt={event.title}
+                          className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+                          onError={(e) => {
+                            (e.target as HTMLElement).style.display = 'none';
+                          }}
+                        />
+
+                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                          <span className="giga-key px-3.5 py-2 border-[#00ff66]/50 text-[#00ff66]">
+                            <span>VIEW DETAILS</span>
+                            <ArrowUpRight size={13} />
+                          </span>
+                        </div>
+
+                        <div className="absolute top-3 left-3 flex items-center gap-1.5 pointer-events-none font-mono text-[10px]">
+                          {isUpcoming ? (
+                            <span className="px-2 py-0.5 rounded bg-[#00f0ff] text-black font-bold">
+                              UPCOMING
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded bg-black/85 border border-white/15 text-neutral-400">
+                              COMPLETED
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded bg-black/85 border border-white/15 text-[#00ff66]">
+                            {event.category}
+                          </span>
+                        </div>
+
+                        <div className="absolute bottom-3 right-3 px-2.5 py-0.5 rounded bg-black/85 border border-white/15 font-mono text-[10px] text-white pointer-events-none">
+                          {formatEventDate(event.date)}
+                        </div>
+                      </div>
+
+                      {/* Details */}
+                      <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                        <div>
+                          <h3
+                            onClick={() => setSelectedEvent(event)}
+                            className="font-semibold text-lg text-white hover:text-[#00ff66] transition-colors leading-snug cursor-pointer"
+                          >
+                            {event.title}
+                          </h3>
+                          <p className="mt-2 text-sm text-neutral-400 line-clamp-3 leading-relaxed">
+                            {event.description}
+                          </p>
+                        </div>
+
+                        <div className="pt-3.5 border-t border-white/[0.08] flex items-center justify-between gap-2 font-mono text-[11px] text-neutral-400">
+                          <span className="truncate max-w-[130px]">
+                            {event.location?.split(',')[0]}
+                          </span>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {event.registrationOpen && event.registrationUrl ? (
+                              <a
+                                href={event.registrationUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="giga-okey px-2.5 py-1 text-[10px]"
+                              >
+                                <span>{isPast ? 'SPOT REG' : 'REGISTER'}</span>
+                                <ArrowUpRight size={11} />
+                              </a>
+                            ) : isPast ? (
+                              <span className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/10 text-neutral-500 text-[10px]">
+                                CLOSED
+                              </span>
+                            ) : null}
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEvent(event)}
+                              className="text-[#00ff66] hover:underline flex items-center gap-1 cursor-pointer"
+                            >
+                              <span>DETAILS</span>
+                              <ArrowUpRight size={12} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </ScrollReveal>
+                );
+              })}
+            </div>
+          ) : (
+            <ScrollReveal>
+              <div className="giga-well p-10 text-center space-y-3">
+                <Clock size={22} className="mx-auto text-neutral-500" />
+                <div className="font-mono text-sm text-white">NO EVENTS IN THIS CATEGORY</div>
+                <p className="text-sm text-neutral-400 max-w-md mx-auto">
+                  {eventTab === 'UPCOMING'
+                    ? 'No upcoming workshops are open for registration right now. Our next sprint is currently being scheduled.'
+                    : 'No dispatches recorded in this status filter.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setEventTab('ALL')}
+                  className="giga-key px-4 py-2 mt-2"
+                >
+                  VIEW ALL {events.length} ARCHIVED EVENTS
+                </button>
+              </div>
+            </ScrollReveal>
+          )}
+
+          <ScrollReveal delay={120} className="pt-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => onSelectTab('events')}
+              className="giga-key px-6 h-11"
+            >
+              <span>VIEW ALL {events.length} EVENTS &amp; REPORTS</span>
+              <ChevronRight size={14} className="text-[#00ff66]" />
+            </button>
+          </ScrollReveal>
+        </div>
+      </section>
+
+      {/* 7. ECOSYSTEM LABS: OPEN SOURCE PROJECTS & GUIDES */}
+      <section className="py-16 sm:py-24 bg-[#090a0d] relative">
+        <div className="absolute top-0 left-0 right-0">
+          <ScrollReveal variant="line">
+            <div className="giga-hairline" />
+          </ScrollReveal>
+        </div>
+
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 space-y-8 sm:space-y-10">
+          <ScrollReveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-3">
+              <div className="giga-eyebrow">
+                <span>ECOSYSTEM LABS</span>
+              </div>
+              <h2 className="giga-pixel text-3xl sm:text-5xl text-white">
+                Projects &amp; Resources.
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5 font-mono text-xs">
+              <button
+                type="button"
+                onClick={() => setResourceTab('PROJECTS')}
+                className={`px-3.5 py-2 rounded-lg border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  resourceTab === 'PROJECTS'
+                    ? 'bg-[#00ff66] text-black border-[#00ff66] font-bold'
+                    : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
+                }`}
+              >
+                <Code2 size={13} />
+                <span>PROJECTS ({projects.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setResourceTab('RESOURCES')}
+                className={`px-3.5 py-2 rounded-lg border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  resourceTab === 'RESOURCES'
+                    ? 'bg-[#00f0ff] text-black border-[#00f0ff] font-bold'
+                    : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
+                }`}
+              >
+                <BookOpen size={13} />
+                <span>GUIDES (4)</span>
+              </button>
+            </div>
+          </ScrollReveal>
+
+          {resourceTab === 'PROJECTS' ? (
+            projects.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {projects.map((project, idx) => (
+                  <ScrollReveal key={project.id} delay={(idx % 4) * 90} className="h-full">
+                    <div className="giga-card h-full p-6 flex flex-col justify-between space-y-5">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] font-mono text-xs">
+                          <span className="text-[#00ff66] font-bold flex items-center gap-2 truncate pr-2">
+                            <GitBranch size={14} className="shrink-0" />
+                            <span className="truncate">{project.repoName}</span>
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-[#17181c] border border-[#27272a] text-[10px] text-neutral-300 shrink-0">
+                            {project.license}
+                          </span>
+                        </div>
+
+                        <p className="text-sm text-neutral-300 leading-relaxed">
+                          {project.description}
+                        </p>
+                      </div>
+
+                      <div className="space-y-3">
+                        {project.url && (
+                          <div className="rounded-lg bg-black/75 border border-[#27272a] px-3 py-2 flex items-center justify-between gap-2 font-mono text-[11px] text-[#00f0ff]">
+                            <span className="truncate">git clone {project.url}.git</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyClone(project.id, project.url)}
+                              aria-label="Copy clone command"
+                              className="p-1 text-neutral-400 hover:text-white cursor-pointer shrink-0 transition-colors"
+                            >
+                              {copiedRepoId === project.id ? (
+                                <Check size={13} className="text-[#00ff66]" />
+                              ) : (
+                                <Copy size={13} />
+                              )}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between pt-2 border-t border-white/[0.08] font-mono text-xs text-neutral-400">
+                          <div className="flex items-center gap-3">
+                            <span className="text-white font-semibold">{project.language}</span>
+                            <span>•</span>
+                            <span>{project.stars ?? 0} stars</span>
+                          </div>
+                          {project.url && (
+                            <a
+                              href={project.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[#00f0ff] hover:text-[#00ff66] flex items-center gap-1 transition-colors"
+                            >
+                              <span>SOURCE</span>
+                              <ArrowUpRight size={12} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </ScrollReveal>
+                ))}
+              </div>
+            ) : (
+              <ScrollReveal>
+                <div className="giga-well p-10 text-center space-y-2">
+                  <div className="font-mono text-xs text-[#00ff66]">NO PROJECTS CATALOGED YET</div>
+                  <p className="text-sm text-neutral-400 max-w-md mx-auto">
+                    Open source repositories and student projects will appear here dynamically from
+                    the Admin Portal.
+                  </p>
+                </div>
+              </ScrollReveal>
+            )
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {curatedResources.map((res, idx) => (
+                <ScrollReveal key={idx} delay={idx * 90} className="h-full">
+                  <a
+                    href={res.link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="giga-card h-full p-6 flex flex-col justify-between space-y-4 group cursor-pointer"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] font-mono text-xs">
+                        <span className="text-neutral-400 text-[11px] uppercase">
+                          {res.category}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#09212b] border border-[#00f0ff]/40 text-[#00f0ff] text-[10px] font-bold">
+                          {res.badge}
+                        </span>
+                      </div>
+
+                      <h3 className="font-semibold text-lg text-white group-hover:text-[#00f0ff] transition-colors">
+                        {res.title}
+                      </h3>
+                      <p className="text-sm text-neutral-300 leading-relaxed">{res.description}</p>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-3 border-t border-white/[0.08] font-mono text-xs text-[#00f0ff] group-hover:text-[#00ff66]">
+                      <span>OPEN GUIDE</span>
+                      <ArrowUpRight size={13} />
+                    </div>
+                  </a>
+                </ScrollReveal>
+              ))}
+            </div>
+          )}
+
+          <ScrollReveal delay={120} className="pt-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => onSelectTab('projects')}
+              className="giga-key px-6 h-11"
+            >
+              <span>OPEN REPOSITORY LABS</span>
+              <ChevronRight size={14} className="text-[#00ff66]" />
+            </button>
+          </ScrollReveal>
+        </div>
+      </section>
+
+      {/* 8. COMMUNITY STORY & EXECOM SPOTLIGHT */}
+      <section ref={storyRef} className="py-20 sm:py-28 bg-[#090a0d] relative overflow-hidden">
+        <div className="absolute top-0 left-0 right-0">
+          <ScrollReveal variant="line">
+            <div className="giga-hairline" />
+          </ScrollReveal>
+        </div>
+
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          {/* Left Editorial Column */}
+          <ScrollReveal className="lg:col-span-7 space-y-6">
+            <div className="giga-eyebrow">
+              <span>CAMPUS COLLECTIVE // EXECOM &amp; ALUMNI</span>
+            </div>
+
+            <h2 className="giga-pixel text-3xl sm:text-5xl text-white leading-[1.08]">
+              Open engineering built by students, for everyone.
+            </h2>
+
+            <blockquote className="text-base sm:text-[17px] leading-[1.65] text-neutral-400 max-w-xl">
+              “At FOSS Cell TKMCE, we treat software as a{' '}
+              <strong className="font-normal text-white">shared craft</strong> rather than a black
+              box. Through <strong className="font-normal text-white">Linux clinics</strong>,{' '}
+              <strong className="font-normal text-white">peer code reviews</strong>, and{' '}
+              <strong className="font-normal text-white">campus-wide open sprints</strong>,
+              students learn how real infrastructure is built.”
+            </blockquote>
+
+            {/* Attribution + Vertical Hairline + Tabular Metrics */}
+            <div className="flex flex-wrap items-center gap-6 pt-2">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-[10px] bg-[#16171d] border border-[#27272a] flex items-center justify-center overflow-hidden">
+                  <img
+                    src="/images/fosscell-logo.png"
+                    alt="FOSS Cell"
+                    className="w-6 h-6 object-contain"
+                  />
+                </div>
+                <div>
+                  <div className="text-[15px] text-white font-medium">
+                    {execomState.current.length > 0
+                      ? 'Active Executive Committee'
+                      : 'Execom 2026-2027 Formation'}
+                  </div>
+                  <div className="text-xs text-neutral-400">
+                    {execomState.current.length > 0
+                      ? `${execomState.current.length} ratified student officers`
+                      : `Compiling roster · ${execomState.past.length || 35} alumni stewards archived`}
+                  </div>
+                </div>
+              </div>
+
+              <div className="hidden sm:block w-px h-9 bg-white/15" aria-hidden="true" />
+
+              <div>
+                <div className="text-[15px] text-[#f59e0b] font-semibold tabular-nums">
+                  {execomState.past.length > 0 ? `${execomState.past.length}+` : '35+'}
+                </div>
+                <div className="text-xs text-neutral-400">Alumni contributors</div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onSelectTab('execom')}
+                className="giga-key h-11 px-5 border-[#f59e0b]/45 text-[#f59e0b]"
+              >
+                <Users size={13} className="text-[#f59e0b]" />
+                <span>
+                  {execomState.current.length > 0 ? 'MEET EXECOM ROSTER' : 'VIEW ALUMNI & PIPELINE'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab('manifesto')}
+                className="h-11 px-4 rounded-lg text-xs font-mono uppercase text-neutral-300 hover:text-[#00ff66] hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                Read our manifesto →
+              </button>
+            </div>
+          </ScrollReveal>
+
+          {/* Right Blueprint + Scroll Parallax + Animated Telemetry Callout Lines */}
+          <div
+            className="lg:col-span-5 will-change-transform"
+            style={
+              reducedMotion
+                ? undefined
+                : { transform: `translateY(${storyParallax.offset.toFixed(1)}px)` }
+            }
+          >
+            <ScrollReveal variant="scale" delay={120}>
+              <div className="relative rounded-2xl border border-[#27272a] bg-gradient-to-br from-[#111318] via-[#0c0d10] to-[#090a0d] p-6 sm:p-8 overflow-hidden">
+                <div
+                  aria-hidden="true"
+                  className="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-[#00ff66]/12 blur-3xl pointer-events-none"
+                />
+
+                <div className="relative flex flex-col items-center justify-center py-4">
+                  <div
+                    className="relative w-full flex items-center justify-center will-change-transform transition-opacity duration-500"
+                    style={
+                      reducedMotion
+                        ? undefined
+                        : {
+                            transform: `scale(${storyParallax.zoom.toFixed(4)})`,
+                            opacity: storyParallax.opacity,
+                          }
+                    }
                   >
                     <img
-                      src={event.coverImage}
-                      alt={event.title}
-                      className="w-full h-full object-contain contrast-105 transition-all duration-300"
+                      src="/images/HeroImage.svg"
+                      alt="FOSS Cell TKMCE Architecture"
+                      className="w-full max-w-[340px] h-auto opacity-90"
                       onError={(e) => {
                         (e.target as HTMLElement).style.display = 'none';
                       }}
                     />
 
-                    {/* Hover Overlay with View Details Button */}
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/poster:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                      <span className="px-3 py-1.5 bg-black/90 border border-[#00ff66] text-[#00ff66] font-mono text-[11px] font-bold flex items-center gap-1.5 shadow-[2px_2px_0px_#000]">
-                        <ArrowUpRight size={13} />
-                        <span>VIEW EVENT DETAILS</span>
-                      </span>
-                    </div>
+                    {/* Animated Dashed SVG Leader Callout Lines (positioned cleanly in dark margins) */}
+                    <svg
+                      viewBox="0 0 380 240"
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 w-full h-full ${
+                        storyDrawn ? 'giga-lead-draw' : 'opacity-0'
+                      }`}
+                      fill="none"
+                    >
+                      <circle cx="130" cy="84" r="2.2" fill="#00ff66" />
+                      <line
+                        x1="130"
+                        y1="84"
+                        x2="68"
+                        y2="34"
+                        stroke="rgba(0,255,102,0.7)"
+                        strokeWidth="0.9"
+                        strokeDasharray="2 3"
+                      />
+                      <circle cx="68" cy="34" r="2.5" fill="#00ff66" />
+                      <text
+                        x="8"
+                        y="24"
+                        fill="rgba(244,244,240,0.9)"
+                        fontSize="8.5"
+                        fontFamily="Geist Mono, monospace"
+                      >
+                        OPEN KERNEL
+                      </text>
+                      <text
+                        x="8"
+                        y="35"
+                        fill="rgba(0,255,102,0.8)"
+                        fontSize="7.5"
+                        fontFamily="Geist Mono, monospace"
+                      >
+                        FREEDOM 0..3
+                      </text>
 
-                    {/* Status Badge */}
-                    <div className="absolute top-2 left-2 flex items-center gap-1.5 pointer-events-none">
-                      {isUpcoming ? (
-                        <span className="px-2 py-0.5 bg-[#00f0ff] text-black font-mono font-bold text-[10px]">
-                          UPCOMING
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 bg-black/90 border border-white/20 font-mono text-[10px] text-neutral-400">
-                          COMPLETED
-                        </span>
-                      )}
-
-                      <span className="px-1.5 py-0.5 bg-black/90 border border-white/20 font-mono text-[10px] text-[#00ff66]">
-                        {event.category}
-                      </span>
-                    </div>
-
-                    <div className="absolute bottom-2 right-2 px-2 py-0.5 bg-black/90 border border-white/20 font-mono text-[10px] text-white pointer-events-none">
-                      {formatEventDate(event.date)}
-                    </div>
+                      <circle cx="105" cy="158" r="2.2" fill="#00f0ff" />
+                      <line
+                        x1="105"
+                        y1="158"
+                        x2="58"
+                        y2="206"
+                        stroke="rgba(0,240,255,0.65)"
+                        strokeWidth="0.9"
+                        strokeDasharray="2 3"
+                      />
+                      <circle cx="58" cy="206" r="2.5" fill="#00f0ff" />
+                      <text
+                        x="8"
+                        y="222"
+                        fill="rgba(244,244,240,0.9)"
+                        fontSize="8.5"
+                        fontFamily="Geist Mono, monospace"
+                      >
+                        EST // 2012
+                      </text>
+                      <text
+                        x="8"
+                        y="233"
+                        fill="rgba(0,240,255,0.8)"
+                        fontSize="7.5"
+                        fontFamily="Geist Mono, monospace"
+                      >
+                        TKMCE KOLLAM
+                      </text>
+                    </svg>
                   </div>
 
-                  {/* Details */}
-                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-4">
-                    <div>
-                      <h3
-                        onClick={() => setSelectedEvent(event)}
-                        className="font-bold text-base text-white hover:text-[#00ff66] transition-colors leading-snug cursor-pointer"
-                      >
-                        {event.title}
-                      </h3>
-                      <p className="mt-2 text-xs text-neutral-300 line-clamp-3 leading-relaxed">
-                        {event.description}
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-[#232429] flex items-center justify-between font-mono text-[11px] text-neutral-400">
-                      <span className="truncate max-w-[130px]">{event.location?.split(',')[0]}</span>
-                      <div className="flex items-center gap-2">
-                        {event.registrationOpen && event.registrationUrl ? (
-                          <a
-                            href={event.registrationUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-2 py-1 bg-[#00ff66] text-black font-bold text-[10px] hover:bg-[#33ff85] flex items-center gap-1 cursor-pointer shadow-[2px_2px_0px_#000]"
-                          >
-                            <span>{isPast ? 'SPOT REG' : 'REGISTER'}</span>
-                            <ArrowUpRight size={11} />
-                          </a>
-                        ) : isPast ? (
-                          <button
-                            type="button"
-                            disabled
-                            aria-disabled="true"
-                            className="px-2 py-0.5 bg-[#17181c] border border-[#2b2c31] text-neutral-500 font-mono text-[10px] cursor-not-allowed opacity-60 pointer-events-none select-none"
-                            title="Event date has passed. Registration is closed."
-                          >
-                            REG CLOSED
-                          </button>
-                        ) : null}
-                        <button
-                          onClick={() => setSelectedEvent(event)}
-                          className="text-[#00ff66] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <span>DETAILS</span>
-                          <ArrowUpRight size={12} />
-                        </button>
+                  <div className="w-full pt-6 mt-4 border-t border-white/[0.08] grid grid-cols-2 gap-4 font-mono text-[10px] uppercase tracking-wider">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-white">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#00f0ff]" />
+                        <span>NODE // TKMCE</span>
                       </div>
+                      <div className="text-neutral-400 pl-3">KARICODE, KOLLAM</div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-white">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#00ff66]" />
+                        <span>LICENSE // GPL-3.0</span>
+                      </div>
+                      <div className="text-neutral-400 pl-3">FREEDOM 0 THROUGH 3</div>
                     </div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        ) : (
-          /* Clean Empty Category Placeholder */
-          <div className="border border-dashed border-[#2b2c31] bg-[#101115] p-8 text-center space-y-3 font-mono">
-            <Clock size={24} className="mx-auto text-neutral-500" />
-            <div className="text-white font-bold text-sm">NO EVENTS IN THIS CATEGORY</div>
-            <p className="text-neutral-400 text-xs max-w-md mx-auto">
-              {eventTab === 'UPCOMING'
-                ? 'No upcoming workshops are open for registration right now. Our next sprint is currently being scheduled!'
-                : 'No dispatches recorded in this status filter.'}
-            </p>
-            <button
-              onClick={() => setEventTab('ALL')}
-              className="brutal-btn text-xs py-1.5 px-4 mt-2 inline-flex items-center gap-1.5"
-            >
-              <span>VIEW ALL {events.length} ARCHIVED EVENTS</span>
-            </button>
-          </div>
-        )}
-
-        {/* View All Dispatches Link */}
-        <div className="mt-6 text-center">
-          <button
-            onClick={() => onSelectTab('events')}
-            className="brutal-btn w-full sm:w-auto text-xs py-2.5 px-6 font-mono text-white hover:text-black inline-flex items-center justify-center gap-2"
-          >
-            <span>VIEW ALL {events.length} EVENTS &amp; REPORTS</span>
-            <ChevronRight size={14} />
-          </button>
-        </div>
-      </section>
-
-      {/* 4. Projects & Resources Subsection (Sub sections pole kodukam) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-3 border-b-2 border-[#27272a]">
-          <div>
-            <div className="font-mono text-xs text-[#00ff66] uppercase tracking-wider">// ECOSYSTEM LABS</div>
-            <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold text-white tracking-tight">
-              Projects &amp; Community Resources
-            </h2>
-          </div>
-
-          {/* Sub-section Switcher */}
-          <div className="flex items-center gap-1.5 font-mono text-xs">
-            <button
-              onClick={() => setResourceTab('PROJECTS')}
-              className={`px-3 py-1.5 border transition-all cursor-pointer flex items-center gap-1.5 ${resourceTab === 'PROJECTS'
-                  ? 'bg-[#00ff66] text-black font-bold border-[#00ff66]'
-                  : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
-                }`}
-            >
-              <Code2 size={13} />
-              <span>PROJECTS ({projects.length})</span>
-            </button>
-
-            <button
-              onClick={() => setResourceTab('RESOURCES')}
-              className={`px-3 py-1.5 border transition-all cursor-pointer flex items-center gap-1.5 ${resourceTab === 'RESOURCES'
-                  ? 'bg-[#00f0ff] text-black font-bold border-[#00f0ff]'
-                  : 'bg-[#14151a] text-neutral-400 border-[#2b2c31] hover:text-white'
-                }`}
-            >
-              <BookOpen size={13} />
-              <span>RESOURCES &amp; GUIDES</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Tab 1: Open Source Projects */}
-        {resourceTab === 'PROJECTS' && (
-          projects.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-              {projects.map((project) => (
-                <div
-                  key={project.id}
-                  className="brutal-card p-5 flex flex-col justify-between space-y-4"
-                >
-                  <div>
-                    <div className="flex items-center justify-between pb-3 border-b border-[#232429] font-mono text-xs">
-                      <span className="text-[#00ff66] font-bold flex items-center gap-1.5 truncate pr-2">
-                        <GitBranch size={14} className="shrink-0" />
-                        <span className="truncate">{project.repoName}</span>
-                      </span>
-                      <span className="px-1.5 py-0.5 bg-[#17181c] border border-[#27272a] text-[10px] text-neutral-300 shrink-0">
-                        {project.license}
-                      </span>
-                    </div>
-
-                    <div className="mt-3">
-                      <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                        {project.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#232429] font-mono text-xs text-neutral-400">
-                    <div className="flex items-center gap-3">
-                      <span className="text-white font-bold">{project.language}</span>
-                      <span>&bull;</span>
-                      <span>{project.stars ?? 0} Stars</span>
-                    </div>
-                    {project.url && (
-                      <a
-                        href={project.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[#00f0ff] hover:underline flex items-center gap-1 text-xs"
-                      >
-                        <span>SOURCE</span>
-                        <ArrowUpRight size={12} />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="p-8 border border-dashed border-[#2b2c31] bg-[#14151a]/40 text-center font-mono space-y-2">
-              <div className="text-[#00ff66] text-xs font-bold">// NO PROJECTS CATALOGED YET</div>
-              <p className="text-neutral-400 text-xs max-w-md mx-auto">
-                Open source repositories and student projects will appear here once added through the Admin Portal.
-              </p>
-            </div>
-          )
-        )}
-
-        {/* Tab 2: Curated Resources & Guides */}
-        {resourceTab === 'RESOURCES' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-            {curatedResources.map((res, idx) => (
-              <a
-                key={idx}
-                href={res.link}
-                target="_blank"
-                rel="noreferrer"
-                className="brutal-card p-5 flex flex-col justify-between space-y-3 group hover:border-[#00f0ff] cursor-pointer"
-              >
-                <div>
-                  <div className="flex items-center justify-between pb-2 border-b border-[#232429] font-mono text-xs">
-                    <span className="text-neutral-400 text-[10px] uppercase">// {res.category}</span>
-                    <span className="px-1.5 py-0.2 bg-[#09212b] border border-[#00f0ff]/40 text-[#00f0ff] text-[10px] font-bold">
-                      {res.badge}
-                    </span>
-                  </div>
-
-                  <h3 className="font-bold text-base text-white group-hover:text-[#00f0ff] transition-colors mt-2">
-                    {res.title}
-                  </h3>
-
-                  <p className="text-xs text-neutral-300 mt-1.5 leading-relaxed">
-                    {res.description}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-[#232429] font-mono text-xs text-[#00f0ff]">
-                  <span>OPEN EXTERNAL GUIDE</span>
-                  <ArrowUpRight size={13} />
-                </div>
-              </a>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* 5. Execom Roster Status Card */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="border-2 border-[#f59e0b]/50 bg-[#12110c] p-5 sm:p-6 lg:p-8 shadow-[4px_4px_0px_#000000]">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-            <div className="space-y-2 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-2.5 py-0.5 bg-[#241c0e] border border-[#f59e0b]/60 text-[#f59e0b] font-mono text-[11px]">
-                <span className="inline-block w-1.5 h-1.5 bg-[#f59e0b] animate-ping"></span>
-                <span>
-                  {execomState.current.length > 0
-                    ? `STATUS: ${execomState.current.length} ACTIVE MEMBERS RATIFIED`
-                    : 'STATUS: COMPILING 2026-2027 ROSTER'}
-                </span>
               </div>
-              <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white tracking-tight">
-                {execomState.current.length > 0
-                  ? 'Meet the Executive Committee'
-                  : 'Executive Committee 2026-2027: Under Formation'}
-              </h2>
-              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                {execomState.current.length > 0
-                  ? 'Explore the student leadership driving open-source culture, workshops, and engineering sprints at TKMCE.'
-                  : 'The leadership cohort for FOSS Cell TKMCE is being formalized. Browse the historical 2024-25 alumni directory or check the assembly pipeline.'}
-              </p>
-            </div>
-
-            <button
-              onClick={() => onSelectTab('execom')}
-              className="brutal-btn w-full md:w-auto py-2.5 px-5 bg-[#f59e0b] text-black font-mono font-bold border-[#f59e0b] hover:bg-[#ffb429] hover:text-black flex items-center justify-center gap-2 shrink-0"
-            >
-              <Users size={15} />
-              <span>
-                {execomState.current.length > 0 ? 'VIEW EXECOM ROSTER' : 'VIEW PAST ALUMNI ROSTER'}
-              </span>
-            </button>
+            </ScrollReveal>
           </div>
         </div>
       </section>
 
-      {/* 6. Prominent "Join Community" Banner */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="border-2 border-[#2b2c31] bg-[#111216] p-6 sm:p-10 text-center space-y-5 shadow-[4px_4px_0px_#000000]">
-          <div className="max-w-xl mx-auto space-y-2.5">
-            <div className="font-mono text-xs text-[#00ff66]">// GET INVOLVED</div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Ready to Build with Us?
-            </h2>
-            <p className="text-neutral-300 text-xs sm:text-sm leading-relaxed">
-              No prior open-source experience needed. Whether you want to dual-boot Linux, write documentation, or submit your first pull request, there is a place for you.
-            </p>
-          </div>
+      {/* 9. JOIN / ASK SECTION: Conic-Beam Illuminated Input Well */}
+      <section className="py-24 sm:py-32 bg-[#090a0d] relative">
+        <div className="absolute top-0 left-0 right-0">
+          <ScrollReveal variant="line">
+            <div className="giga-hairline" />
+          </ScrollReveal>
+        </div>
 
-          <div className="flex flex-col sm:flex-row justify-center gap-3 font-mono text-xs pt-1">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 flex flex-col items-center text-center space-y-5">
+          <ScrollReveal className="flex flex-col items-center space-y-5">
+            <div className="giga-eyebrow">
+              <span>FREE SOFTWARE COLLECTIVE</span>
+            </div>
+
+            <h2 className="giga-pixel text-3xl sm:text-5xl lg:text-[54px] lg:leading-[58px] text-white max-w-3xl">
+              See what FOSS Cell builds at TKMCE.
+            </h2>
+
+            <p className="text-base sm:text-lg text-neutral-300 max-w-xl leading-relaxed">
+              No prior open-source experience needed. Enter your campus email for workshop alerts, or
+              hop directly into Discord.
+            </p>
+          </ScrollReveal>
+
+          {/* Animated Conic-Beam Input Well */}
+          <ScrollReveal variant="scale" delay={120} className="w-full max-w-[540px] pt-3 relative z-10">
+            <div className="giga-beam-halo" aria-hidden="true" />
+            {notifySent ? (
+              <div className="giga-well px-5 py-3.5 flex items-center justify-between gap-3 text-left border-[#00ff66]/45">
+                <div className="flex items-center gap-2.5 text-sm text-[#00ff66] font-mono">
+                  <CheckCircle2 size={16} className="shrink-0" />
+                  <span>Subscribed {notifyEmail} for upcoming sprint alerts.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifySent(false);
+                    setNotifyEmail('');
+                  }}
+                  className="font-mono text-[11px] text-neutral-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  RESET
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleNotifySubmit} className="giga-beam-wrap">
+                <div className="giga-well h-[54px] pl-4 pr-1.5 flex items-center gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={notifyEmail}
+                    onChange={(e) => setNotifyEmail(e.target.value)}
+                    placeholder="you@tkmce.ac.in"
+                    aria-label="Campus email for workshop updates"
+                    className="flex-1 min-w-0 bg-transparent font-mono text-[13px] text-white placeholder:text-neutral-500 caret-[#00ff66] outline-none"
+                  />
+                  <button type="submit" className="giga-okey h-[42px] px-5 shrink-0">
+                    NOTIFY ME
+                  </button>
+                </div>
+              </form>
+            )}
+          </ScrollReveal>
+
+          <ScrollReveal delay={200} className="flex flex-wrap items-center justify-center gap-3 pt-4">
             <a
               href="https://discord.gg/uXrWyWqvWx"
               target="_blank"
               rel="noreferrer"
-              className="brutal-btn-primary w-full sm:w-auto px-6 py-3 font-bold flex items-center justify-center gap-2"
+              className="giga-key h-10 px-5"
             >
               <span>JOIN DISCORD SERVER</span>
-              <ArrowUpRight size={14} />
+              <ArrowUpRight size={13} className="text-[#00f0ff]" />
             </a>
-
             <button
+              type="button"
               onClick={() => onSelectTab('community')}
-              className="brutal-btn w-full sm:w-auto px-6 py-3 bg-[#18191e] text-white hover:text-black flex items-center justify-center gap-2"
+              className="h-10 px-4 rounded-lg text-xs font-mono uppercase text-neutral-300 hover:text-[#00ff66] hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
-              <span>CAMPUS CHANNELS &amp; CONTACT</span>
-              <ChevronRight size={14} />
+              Campus channels &amp; contact →
             </button>
-          </div>
+          </ScrollReveal>
         </div>
       </section>
 
-      {/* Event Details Modal on Home */}
-      {selectedEvent && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
-          onClick={() => setSelectedEvent(null)}
-        >
-          <div
-            className="w-full max-w-2xl bg-[#0c0d10] border-2 border-[#3f3f46] shadow-[6px_6px_0px_#000000] p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#23242a] pb-3 text-xs text-neutral-400 font-mono">
-              <div className="flex items-center gap-2">
-                <span className="text-[#00ff66] font-bold">[{selectedEvent.category}] // {selectedEvent.year}</span>
-                {isEventPast(selectedEvent.date, selectedEvent.status) ? (
-                  <>
-                    <span className="px-2 py-0.5 bg-neutral-900 border border-neutral-700 text-neutral-400 font-mono font-bold text-[10px]">
-                      EVENT CONCLUDED
-                    </span>
-                    {selectedEvent.registrationOpen && selectedEvent.registrationUrl && (
-                      <span className="px-2 py-0.5 bg-[#00ff66] text-black font-bold text-[10px] animate-pulse">
-                        SPOT REG OPEN
-                      </span>
-                    )}
-                  </>
-                ) : selectedEvent.registrationOpen ? (
-                  <span className="px-2 py-0.5 bg-[#00ff66] text-black font-bold text-[10px]">
-                    REGISTRATION ACTIVE
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 bg-neutral-900 border border-neutral-700 text-neutral-400 font-mono font-bold text-[10px]">
-                    REG CLOSED
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={() => setSelectedEvent(null)}
-                className="p-1 text-neutral-400 hover:text-white hover:bg-[#1f2025] transition-colors cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="space-y-3 sm:space-y-4">
-              <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white uppercase font-sans">
-                {selectedEvent.title}
-              </h2>
-
-              <div className="flex flex-wrap gap-3 text-xs text-neutral-300 font-mono">
-                <div className="flex items-center gap-1.5">
-                  <Calendar size={14} className="text-[#00f0ff]" />
-                  <span>{selectedEvent.date}</span>
-                </div>
-                {selectedEvent.time && (
-                  <div className="flex items-center gap-1.5">
-                    <Clock size={14} className="text-neutral-400" />
-                    <span>{selectedEvent.time}</span>
-                  </div>
-                )}
-                {selectedEvent.location && (
-                  <div className="flex items-center gap-1.5">
-                    <MapPin size={14} className="text-[#f59e0b]" />
-                    <span className="truncate">{selectedEvent.location}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Poster with click-to-expand */}
-              {selectedEvent.coverImage && (
-                <div className="space-y-2">
-                  <div
-                    onClick={() =>
-                      setPosterPreview({
-                        url: selectedEvent.coverImage,
-                        title: selectedEvent.title,
-                        date: selectedEvent.date,
-                        category: selectedEvent.category
-                      })
-                    }
-                    className="border border-[#27272a] bg-[#0c0d10] overflow-hidden flex items-center justify-center p-2 relative group/modalPoster cursor-pointer"
-                    title="Click to view full size original poster"
-                  >
-                    <img
-                      src={selectedEvent.coverImage}
-                      alt={selectedEvent.title}
-                      className="max-h-[460px] w-auto max-w-full object-contain mx-auto shadow-lg"
-                    />
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/modalPoster:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                      <span className="px-3 py-1.5 bg-black/90 border border-[#00ff66] text-[#00ff66] font-mono text-xs font-bold flex items-center gap-1.5 shadow-[2px_2px_0px_#000]">
-                        <Maximize2 size={14} /> VIEW FULL POSTER (100% SIZE)
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] font-mono text-neutral-400 px-1">
-                    <span>Click poster to expand to original full resolution</span>
-                    <button
-                      onClick={() =>
-                        setPosterPreview({
-                          url: selectedEvent.coverImage,
-                          title: selectedEvent.title,
-                          date: selectedEvent.date,
-                          category: selectedEvent.category
-                        })
-                      }
-                      className="text-[#00ff66] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Maximize2 size={11} />
-                      <span>FULL SIZE</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Action Bar inside modal */}
-              {isEventPast(selectedEvent.date, selectedEvent.status) && selectedEvent.registrationOpen && selectedEvent.registrationUrl ? (
-                <div className="p-3 bg-[#112415] border-2 border-[#00ff66] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[#00ff66] font-bold text-xs flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#00ff66] animate-pulse"></span>
-                      <span>// SPOT REGISTRATION OPEN</span>
-                    </div>
-                    <div className="text-neutral-300 text-[11px]">
-                      {selectedEvent.contactPerson ? `Contact: ${selectedEvent.contactPerson}` : 'Event date has arrived/passed, but spot registration is currently open!'}
-                    </div>
-                  </div>
-                  <a
-                    href={selectedEvent.registrationUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-4 py-2 bg-[#00ff66] text-black font-bold text-xs hover:bg-[#33ff85] transition-all flex items-center gap-1.5 shadow-[2px_2px_0px_#000] shrink-0 cursor-pointer"
-                  >
-                    <span>SPOT REGISTER</span>
-                    <ArrowUpRight size={14} />
-                  </a>
-                </div>
-              ) : !isEventPast(selectedEvent.date, selectedEvent.status) && selectedEvent.registrationOpen && selectedEvent.registrationUrl ? (
-                <div className="p-3 bg-[#112415] border-2 border-[#00ff66] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[#00ff66] font-bold text-xs">// REGISTRATION IS CURRENTLY OPEN</div>
-                    <div className="text-neutral-300 text-[11px]">
-                      {selectedEvent.contactPerson ? `Contact: ${selectedEvent.contactPerson}` : 'Reserve your slot before seats fill up.'}
-                    </div>
-                  </div>
-                  <a
-                    href={selectedEvent.registrationUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-4 py-2 bg-[#00ff66] text-black font-bold text-xs hover:bg-[#33ff85] transition-all flex items-center gap-1.5 shadow-[2px_2px_0px_#000] shrink-0 cursor-pointer"
-                  >
-                    <span>REGISTER NOW</span>
-                    <ArrowUpRight size={14} />
-                  </a>
-                </div>
-              ) : isEventPast(selectedEvent.date, selectedEvent.status) ? (
-                <div className="p-3 bg-[#141519] border border-[#27272a] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="text-neutral-400 font-mono font-bold text-xs">// REGISTRATION CONCLUDED</div>
-                    <div className="text-neutral-500 text-[11px]">
-                      This event took place on {selectedEvent.date}. Registrations and admissions are now closed.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled
-                    aria-disabled="true"
-                    className="px-4 py-2 bg-[#1b1c22] border border-[#2e2f38] text-neutral-500 font-mono text-xs cursor-not-allowed opacity-60 pointer-events-none select-none flex items-center gap-1.5 shrink-0"
-                    title="Event date is over. Registration is closed."
-                  >
-                    <span>REGISTRATION CLOSED</span>
-                  </button>
-                </div>
-              ) : null}
-
-              <div className="space-y-2 pt-2 border-t border-[#232429]">
-                <h4 className="font-mono text-xs text-[#00ff66]">// OVERVIEW &amp; SYLLABUS</h4>
-                <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed font-sans whitespace-pre-line">
-                  {selectedEvent.description}
-                </p>
-              </div>
-
-              {selectedEvent.highlights && selectedEvent.highlights.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-[#232429]">
-                  <h4 className="font-mono text-xs text-[#00ff66]">// WORKSHOP MODULES</h4>
-                  <div className="flex flex-wrap gap-1.5">
-                    {selectedEvent.highlights.map((h, i) => (
-                      <span
-                        key={i}
-                        className="text-xs px-2.5 py-1 bg-[#17181d] border border-[#27272a] text-neutral-200 font-mono"
-                      >
-                        #{h}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Shared Event Details Modal */}
+      <EventDetailsModal
+        event={selectedEvent}
+        report={selectedEventReport}
+        onClose={() => setSelectedEvent(null)}
+        onExpandPoster={setPosterPreview}
+      />
 
       {/* Full-Size Poster Lightbox */}
       {posterPreview && (

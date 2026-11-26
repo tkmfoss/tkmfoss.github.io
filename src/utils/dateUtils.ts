@@ -3,7 +3,8 @@
  */
 export const isEventPast = (dateStr?: string, status?: string): boolean => {
   if (dateStr) {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const todayStr = new Date(Date.now() + istOffsetMs).toISOString().split('T')[0];
     if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
       return dateStr < todayStr;
     }
